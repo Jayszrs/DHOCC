@@ -10,4 +10,8 @@ Filter tanggal selalu memakai **Created Date**, bukan tanggal impor atau tanggal
 
 Pareto dihitung ulang dari judul tiket sesuai filter. Hasil tersimpan di sheet Pareto dibandingkan dengan tiket pada rentang/status sumber; perbedaan ditampilkan untuk diperiksa. Titik tren, batang Pareto, site, kategori, serta status dapat dipilih untuk membuka rincian terkait. Perbesar grafik tersedia di desktop dan ponsel.
 
+Tampilan utama Pareto menampilkan judul gangguan, batang jumlah tiket, dan persentase kumulatif. Sepuluh gangguan teratas langsung terlihat; sisanya serta kurva Pareto dapat dibuka melalui kontrol tambahan. Grafik donat status dan ikon data menggunakan SVG, dengan label angka dan nama status sebagai informasi utama.
+
+Ekspor dikirim sebagai aliran biner XLSX lengkap dengan metadata Open XML, Content-Length, serta `no-store, no-transform`. Nama unduhan memakai rentang tanggal efektif. Browser memeriksa tipe respons dan penanda awal/akhir arsip ZIP sebelum menyimpan file; respons gagal atau unduhan terpotong menampilkan pesan untuk mencoba kembali. Tautan ekspor tetap bekerja secara langsung tanpa JavaScript. Unduhan hasil revisi diuji melalui Microsoft Excel pada pembukaan normal dan Protected View.
+
 Penyimpanan menggunakan `fleetsync.dhsm_imports` dan `fleetsync.dhsm_tickets`, dengan transaksi impor, hash file, versi per tiket, identitas pengimpor, serta audit. Nilai asli setiap baris disimpan sebagai JSON. Berkas unggahan sementara dihapus sesudah diproses. Instalasi baru menjalankan `node-app/database/dhsm.sql` melalui initializer; database yang sudah berjalan perlu menjalankan migrasi tersebut sebelum deploy kode baru. Dokumen sumber tidak diubah dan tidak dikirim ke repositori publik.

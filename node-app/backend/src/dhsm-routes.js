@@ -37,6 +37,8 @@ export function dhsmRoutes(app,view,url,upload){
    {name:'Pareto Analysis',title:'Pareto gangguan DHSM',note:description,rows:[['Incident Title','Count','Cumulative','Cumulative %'],...summary.issues.map(r=>[r.label,r.count,r.cumulative,r.percent/100])],percentColumns:[3],widths:[62,18,18,22]},
    {name:'Ringkasan',title:'Ringkasan DHSM',note:description,rows:[['Indikator','Nilai'],['Total tiket',summary.total],['Tiket terbuka',summary.open],['Closed + Resolved',summary.closed],['SLA Met',summary.met],['SLA Breached',summary.breached],['SLA dinilai (Met + Breached)',summary.assessed],['SLA terpenuhi (%)',summary.sla===null?'Belum dinilai':Math.round(summary.sla*100)/100],['Catatan','Aging adalah usia tiket pada ekspor; bukan waktu penyelesaian.']]},
   ]);
-  res.attachment(`DHSM_${filters.from||'awal'}_${filters.to||'akhir'}.xlsx`).type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(bytes);
+  // Send an XLSX byte stream directly, with a complete length and no cache/edge transformations.
+  const filename=`DHSM_${filters.from||summary.coverage.from||'awal'}_${filters.to||summary.coverage.to||'akhir'}.xlsx`;
+  res.attachment(filename).set({'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','Content-Length':String(bytes.length),'Cache-Control':'no-store, no-transform'}).end(bytes);
  });
 }

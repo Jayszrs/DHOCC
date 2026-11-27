@@ -55,10 +55,11 @@ test('DHSM weekly imports deduplicate, retain snapshots, filter/export all resul
   assert.equal((await get('/dhsm-dashboard',viewer)).status,200);assert.equal((await get('/dhsm-import',viewer)).status,403);
   assert.equal((await post(viewer).field('csrf',viewer.csrf).attach('spreadsheet',workbook(),'weekly.xlsx')).status,403);
   const invalidCsrf=await post().field('csrf','invalid').attach('spreadsheet',workbook(),'weekly.xlsx');assert.ok([419,403].includes(invalidCsrf.status));
-  const uploaded=await post().field('csrf',editor.csrf).attach('spreadsheet',workbook(),'weekly.xlsx');assert.equal(uploaded.status,303,uploaded.text);assert.match(uploaded.headers.location,/dhsm-dashboard\?report=/);
+  const sourceWorkbook=workbook();
+  const uploaded=await post().field('csrf',editor.csrf).attach('spreadsheet',sourceWorkbook,'weekly.xlsx');assert.equal(uploaded.status,303,uploaded.text);assert.match(uploaded.headers.location,/dhsm-dashboard\?report=/);
   const repo=new DhsmRepository(db,{id:1}),first=(await repo.imports())[0];assert.equal(first.report_date,'2026-11-27');assert.equal(first.metadata.pareto.verified,true);
   const firstPage=await get(uploaded.headers.location);assert.equal(firstPage.status,200,firstPage.text);assert.match(firstPage.text,/data-dhsm-total>3</);assert.match(firstPage.text,/data-dhsm-open>1</);assert.match(firstPage.text,/data-dhsm-sla>50%</);assert.match(firstPage.text,/name="from"/);assert.match(firstPage.text,/data-auto-filter/);
-  const same=await repo.import(workbook(),{filename:'same.xlsx'});assert.equal(same.already,true);assert.equal((await repo.imports()).length,1);
+  const same=await repo.import(sourceWorkbook,{filename:'same.xlsx'});assert.equal(same.already,true);assert.equal((await repo.imports()).length,1);
   const nextRows=[...records.map(r=>[...r]),['INC004','P3','Account request','ACP','Access','Requester','','','Assigned','Paused','28 Nov 08:00','1h','46354']];
   nextRows[1][8]='Resolved';nextRows[1][9]='Met';
   const next=await repo.import(workbook(nextRows),{filename:'next.xlsx'});assert.equal(next.added,1);assert.equal(next.overlap,3);
@@ -71,7 +72,8 @@ test('DHSM weekly imports deduplicate, retain snapshots, filter/export all resul
   const query='from=2026-11-26&to=2026-11-26&site=BCP';const filtered=await get('/dhsm-dashboard?'+query);
   assert.equal(filtered.status,200,filtered.text);assert.match(filtered.text,/data-dhsm-total>2</);assert.doesNotMatch(filtered.text,/data-dhsm-ticket="INC003"/);
   const output=await get('/dhsm-export?'+query).buffer(true).parse((response,done)=>{const chunks=[];response.on('data',chunk=>chunks.push(chunk));response.on('end',()=>done(null,Buffer.concat(chunks)));});
-  assert.equal(output.status,200);const tables=readSpreadsheetTables(output.body,'xlsx');const tickets=tables.sheets[0].rows.filter(r=>/^INC\d+$/.test(r[0]));assert.deepEqual(tickets.map(r=>r[0]),['INC002','INC001']);assert.equal(tables.sheets[1].rows.at(-1)[3],'1');
+  assert.equal(output.status,200);assert.equal(output.headers['content-type'],'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');assert.equal(Number(output.headers['content-length']),output.body.length);assert.equal(output.body.subarray(0,4).toString('hex'),'504b0304');assert.equal(output.headers['cache-control'],'no-store, no-transform');assert.equal(output.headers.etag,undefined);assert.match(output.headers['content-disposition'],/DHSM_2026-11-26_2026-11-26.xlsx/);
+  const tables=readSpreadsheetTables(output.body,'xlsx');const tickets=tables.sheets[0].rows.filter(r=>/^INC\d+$/.test(r[0]));assert.deepEqual(tickets.map(r=>r[0]),['INC002','INC001']);assert.equal(tables.sheets[1].rows.at(-1)[3],'1');
   assert.equal((await get('/dhsm-dashboard?from=2026-11-28&to=2026-11-26')).status,422);
   assert.equal((await get('/dhsm-dashboard?report=missing')).status,404);
   assert.equal((await get('/dhsm-dashboard?site=none')).status,200);

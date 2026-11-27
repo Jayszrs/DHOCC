@@ -13,6 +13,7 @@ const xml=(bytes,path)=>strFromU8(unzipSync(bytes)[path]);
 test('XLSX report has numeric cells, frozen styled headers, text IDs and safe text',()=>{
  const bytes=reportWorkbook([{name:'Report',title:'DHOCC',subtitle:'Period',rows:[['ID','Speed','Ratio'],['00123',14.04,.785],['=HYPERLINK("bad")',null,0]],percentColumns:[2]}]);
  const sheet=xml(bytes,'xl/worksheets/sheet1.xml');assert.match(sheet,/<c r="B6" s="2"><v>14.04<\/v>/);assert.match(sheet,/00123/);assert.ok(!sheet.includes('<f>'));assert.match(sheet,/ySplit="5"/);assert.match(sheet,/autoFilter ref="A5:C7"/);assert.match(xml(bytes,'xl/styles.xml'),/FFAA581A/);
+ assert.match(xml(bytes,'_rels/.rels'),/Target="docProps\/core.xml"/);assert.match(xml(bytes,'[Content_Types].xml'),/application\/vnd.openxmlformats-package.core-properties\+xml/);assert.match(xml(bytes,'docProps/app.xml'),/<vt:lpstr>Report<\/vt:lpstr>/);assert.match(xml(bytes,'docProps/core.xml'),/<dc:creator>DH Operation Command Center<\/dc:creator>/);
 });
 test('speed policy removes >=80 readings only when raw counts and sums reconcile',()=>{
  const rows=[['Speed'],['0 km/h'],['40.00 km/h'],['79,99 km/jam'],['80 km/h'],['101.06 km/h']],expected={total_count:5,moving_count:4,speed_sum:301.05,max_speed:101.06};
