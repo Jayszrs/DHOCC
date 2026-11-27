@@ -6,7 +6,7 @@ import {database,initialize} from '../backend/src/db.js';
 import {createApp} from '../backend/src/app.js';
 import {reportWorkbook} from '../backend/src/report-workbook.js';
 import {readSpreadsheetTables} from '../backend/src/spreadsheet.js';
-import {parseDhsm,summarizeDhsm,filterDhsm,dhsmDate,dhsmFilters,DhsmRepository} from '../backend/src/dhsm.js';
+import {parseDhsm,summarizeDhsm,filterDhsm,dhsmDate,dhsmFilters,DhsmRepository,dhsmCreatedDate} from '../backend/src/dhsm.js';
 
 const headers=['Ticket','Priority','Title','Site','Category','Requester','Group','Engineer','Status','SLA','Created','Aging','Created Date'];
 const records=[
@@ -43,6 +43,23 @@ test('DHSM parses both report sheets, checks source Pareto and calculates assess
  const stale=records.map(r=>[...r]);stale[0][2]='Different issue';assert.equal(parseDhsm(workbook(stale)).pareto.verified,false);
 });
 
+test('original twelve-column DHSM export imports directly without helper cells or Pareto formulas',()=>{
+ const bytes=reportWorkbook([{name:'Incidents Management',rows:[headers.slice(0,12),...records.map(r=>r.slice(0,12))]}]),copy=Buffer.from(bytes);
+ const parsed=parseDhsm(bytes,'xlsx',{filename:'incidents-management-20261127-0817.xlsx'});
+ assert.equal(parsed.tickets.length,3);assert.equal(parsed.reportDate,'2026-11-27');assert.equal(parsed.pareto,null);assert.equal(parsed.tickets[0].created_date,'2026-11-26');assert.equal(parsed.tickets[2].created_date,'2026-11-27');assert.deepEqual(bytes,copy);
+ assert.equal(parsed.tickets[0].created,'26 Nov 08:00');assert.equal(parsed.tickets[0].raw.aging,'1d');
+ assert.equal(parseDhsm(bytes,'xlsx',{reportDate:'2026-11-28'}).reportDate,'2026-11-28');
+ assert.throws(()=>parseDhsm(bytes),/Tahun pada Created belum tersedia/);
+ assert.equal(dhsmCreatedDate('31 Dec 23:59','2027-01-02'),'2026-12-31');
+ assert.equal(dhsmCreatedDate('01 Jan 08:00','2027-01-02'),'2027-01-01');
+ assert.equal(dhsmCreatedDate('27 Nov 2026 08:17'),'2026-11-27');
+ assert.equal(dhsmCreatedDate('2026-11-27 08:17'),'2026-11-27');
+ assert.equal(dhsmCreatedDate('1','',true),'1904-01-02');
+ assert.throws(()=>dhsmCreatedDate('28 Nov 08:17','2026-11-27'),/melewati tanggal laporan/);
+ assert.throws(()=>dhsmCreatedDate('31 Nov 08:17','2026-11-27'),error=>error.status===422);
+ assert.throws(()=>dhsmCreatedDate('27 Nov 24:17','2026-11-27'),error=>error.status===422);
+});
+
 test('DHSM weekly imports deduplicate, retain snapshots, filter/export all results and enforce access',async()=>{
  const db=await database({url:'',dataDir:null});await initialize(db);
  try{
@@ -73,7 +90,7 @@ test('DHSM weekly imports deduplicate, retain snapshots, filter/export all resul
   assert.equal(filtered.status,200,filtered.text);assert.match(filtered.text,/data-dhsm-total>2</);assert.doesNotMatch(filtered.text,/data-dhsm-ticket="INC003"/);
   const output=await get('/dhsm-export?'+query).buffer(true).parse((response,done)=>{const chunks=[];response.on('data',chunk=>chunks.push(chunk));response.on('end',()=>done(null,Buffer.concat(chunks)));});
   assert.equal(output.status,200);assert.equal(output.headers['content-type'],'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');assert.equal(Number(output.headers['content-length']),output.body.length);assert.equal(output.body.subarray(0,4).toString('hex'),'504b0304');assert.equal(output.headers['cache-control'],'no-store, no-transform');assert.equal(output.headers.etag,undefined);assert.match(output.headers['content-disposition'],/DHSM_2026-11-26_2026-11-26.xlsx/);
-  const tables=readSpreadsheetTables(output.body,'xlsx');const tickets=tables.sheets[0].rows.filter(r=>/^INC\d+$/.test(r[0]));assert.deepEqual(tickets.map(r=>r[0]),['INC002','INC001']);assert.equal(tables.sheets[1].rows.at(-1)[3],'1');
+  const tables=readSpreadsheetTables(output.body,'xlsx');const tickets=tables.sheets.find(s=>s.name==='Incidents Management').rows.filter(r=>/^INC\d+$/.test(r[0]));assert.deepEqual(tickets.map(r=>r[0]),['INC002','INC001']);assert.equal(parseDhsm(output.body).pareto.verified,true);
   assert.equal((await get('/dhsm-dashboard?from=2026-11-28&to=2026-11-26')).status,422);
   assert.equal((await get('/dhsm-dashboard?report=missing')).status,404);
   assert.equal((await get('/dhsm-dashboard?site=none')).status,200);

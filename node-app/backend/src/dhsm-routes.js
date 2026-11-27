@@ -1,7 +1,7 @@
 import {DhsmRepository,dhsmFilters,dhsmNumber,dhsmPercent} from './dhsm.js';
 import {canEditData} from './auth.js';
 import {HttpError,text} from './validation.js';
-import {reportWorkbook} from './report-workbook.js';
+import {dhsmWorkbook} from './dhsm-export.js';
 
 export function dhsmRoutes(app,view,url,upload){
  const editor=req=>{if(!canEditData(req.user))throw new HttpError(403,'Akun ini memiliki akses lihat. Impor DHSM memerlukan akses edit data.');};
@@ -29,14 +29,7 @@ export function dhsmRoutes(app,view,url,upload){
  });
  app.get('/dhsm-export',async(req,res)=>{
   const filters=dhsmFilters(req.query),{rows,summary,selectedImport}=await repo(req).dashboard(filters);
-  const description=`Tanggal tiket: ${filters.from||'awal data'} — ${filters.to||'akhir data'} · ${selectedImport?.filename||'Status dari laporan terbaru per tiket'} · ${summary.total} tiket`;
-  const headers=['Ticket','Created Date','Created','Priority','Title','Site','Category','Requester','Group','Engineer','Status','SLA','Aging'];
-  const fields=['ticket','created_date','created','priority','title','site','category','requester','group','engineer','status','sla','aging'];
-  const bytes=reportWorkbook([
-   {name:'Incidents Management',title:'Laporan tiket DHSM',note:description,rows:[headers,...rows.map(r=>fields.map(k=>r[k]||''))],widths:[22,18,22,12,58,12,26,28,32,28,18,18,16]},
-   {name:'Pareto Analysis',title:'Pareto gangguan DHSM',note:description,rows:[['Incident Title','Count','Cumulative','Cumulative %'],...summary.issues.map(r=>[r.label,r.count,r.cumulative,r.percent/100])],percentColumns:[3],widths:[62,18,18,22]},
-   {name:'Ringkasan',title:'Ringkasan DHSM',note:description,rows:[['Indikator','Nilai'],['Total tiket',summary.total],['Tiket terbuka',summary.open],['Closed + Resolved',summary.closed],['SLA Met',summary.met],['SLA Breached',summary.breached],['SLA dinilai (Met + Breached)',summary.assessed],['SLA terpenuhi (%)',summary.sla===null?'Belum dinilai':Math.round(summary.sla*100)/100],['Catatan','Aging adalah usia tiket pada ekspor; bukan waktu penyelesaian.']]},
-  ]);
+  const bytes=dhsmWorkbook({rows,summary,selectedImport},filters);
   // Send an XLSX byte stream directly, with a complete length and no cache/edge transformations.
   const filename=`DHSM_${filters.from||summary.coverage.from||'awal'}_${filters.to||summary.coverage.to||'akhir'}.xlsx`;
   res.attachment(filename).set({'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','Content-Length':String(bytes.length),'Cache-Control':'no-store, no-transform'}).end(bytes);

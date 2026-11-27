@@ -7,6 +7,31 @@ const clean=v=>String(v??'').replace(/\s+/g,' ').trim();
 const key=v=>clean(v).toLowerCase();
 const person=v=>/^[\s\ufffd\u2014-]*$/.test(clean(v))?'':clean(v);
 const finished=v=>['closed','resolved'].includes(key(v));
+export const DHSM_HEADERS=['Ticket','Priority','Title','Site','Category','Requester','Group','Engineer','Status','SLA','Created','Aging'];
+const months={jan:1,january:1,januari:1,feb:2,february:2,februari:2,mar:3,march:3,maret:3,apr:4,april:4,may:5,mei:5,jun:6,june:6,juni:6,jul:7,july:7,juli:7,aug:8,august:8,agu:8,agustus:8,sep:9,september:9,oct:10,october:10,okt:10,oktober:10,nov:11,november:11,dec:12,december:12,des:12,desember:12};
+function reportDay({filename='',reportDate=''}={}){
+ if(reportDate)return dhsmDate(reportDate);
+ const match=String(filename).match(/(?:^|[-_])((?:19|20)\d{2})(\d{2})(\d{2})(?=[-_ .]|$)/);
+ if(!match)return '';
+ return dhsmDate(`${match[1]}-${match[2]}-${match[3]}`);
+}
+export function dhsmCreatedDate(value,asOf='',date1904=false){
+ const source=clean(value);
+ if(/^\d+(\.\d+)?$/.test(source))return dhsmDate(source,date1904);
+ if(/^\d{4}-\d{2}-\d{2}(?:[T ]|$)/.test(source))return dhsmDate(source.slice(0,10));
+ if(/^\d{1,2}\/\d{1,2}\/\d{4}(?: |$)/.test(source))return dhsmDate(source.split(' ')[0]);
+ const match=source.match(/^(\d{1,2})\s+([A-Za-z]+)\s+(?:(\d{4})\s+)?(\d{1,2}):(\d{2})(?::\d{2})?$/);
+ if(!match||!months[key(match[2])]||Number(match[4])>23||Number(match[5])>59)throw new HttpError(422,'Created harus berupa tanggal/jam DHSM, misalnya 27 Nov 08:17.');
+ if(!match[3]&&!asOf)throw new HttpError(422,'Tahun pada Created belum tersedia. Pertahankan nama ekspor asli, misalnya incidents-management-20261127-0817.xlsx, atau isi Tanggal laporan saat impor.');
+ let year=Number(match[3]||asOf.slice(0,4));
+ const month=String(months[key(match[2])]).padStart(2,'0'),day=match[1].padStart(2,'0');
+ let result=dhsmDate(`${year}-${month}-${day}`);
+ if(!match[3]&&result>asOf){
+  if((Date.parse(result)-Date.parse(asOf))/86400000<180)throw new HttpError(422,'Tanggal Created melewati tanggal laporan. Periksa nama file atau Tanggal laporan.');
+  result=dhsmDate(`${year-1}-${month}-${day}`);
+ }
+ return result;
+}
 export const dhsmNumber=v=>new Intl.NumberFormat('id-ID',{maximumFractionDigits:0}).format(v);
 export const dhsmPercent=v=>v===null?'—':new Intl.NumberFormat('id-ID',{maximumFractionDigits:1}).format(v)+'%';
 export function dhsmDate(value,date1904=false){
@@ -44,14 +69,14 @@ function sourcePareto(sheet,date1904,tickets){
  const verified=sourceRows.length===summary.issues.length&&sourceRows.every(r=>summary.issues.some(i=>key(i.label)===key(r.title)&&i.count===r.count))&&cachedTotal===summary.total&&Math.abs(cachedShare-(summary.issues[0]?.count||0)/(summary.total||1))<0.00001;
  return {sheet:sheet.name,...filters,total:cachedTotal,topShare:cachedShare,rows:sourceRows,verified,note:verified?'Sesuai dengan data tiket pada sheet Incidents Management.':'Hasil tersimpan pada Pareto berbeda dari data tiket. Grafik website dihitung ulang dari tiket.'};
 }
-export function parseDhsm(bytes,extension='xlsx'){
+export function parseDhsm(bytes,extension='xlsx',options={}){
  if(extension!=='xlsx')throw new HttpError(422,'Pilih file Excel .xlsx hasil ekspor DHSM.');
  const workbook=readSpreadsheetTables(bytes,extension),sheet=workbook.sheets.find(s=>key(s.name)==='incidents management');
- if(!sheet)throw new HttpError(422,'Sheet Incidents Management tidak ditemukan. Gunakan laporan DHSM dengan kolom Ticket, Title, Status, Site, dan Created Date.');
+ if(!sheet)throw new HttpError(422,'Sheet Incidents Management tidak ditemukan. Gunakan file ekspor asli DHSM.');
  const fields=['ticket','priority','title','site','category','requester','group','engineer','status','sla','created','aging','created date'];
- const header=sheet.rows.findIndex(r=>['ticket','title','status','site','created date'].every(name=>r.some(v=>key(v)===name)));
- if(header<0)throw new HttpError(422,'Header data tiket DHSM tidak lengkap. Periksa kolom Ticket, Title, Status, Site, dan Created Date.');
- const columns=sheet.rows[header].map(key),seen=new Map();let duplicates=0;
+ const header=sheet.rows.findIndex(r=>['ticket','title','status','site'].every(name=>r.some(v=>key(v)===name))&&r.some(v=>['created date','created'].includes(key(v))));
+ if(header<0)throw new HttpError(422,'Header data tiket DHSM tidak lengkap. Periksa kolom Ticket, Title, Status, Site, dan Created.');
+ const columns=sheet.rows[header].map(key),seen=new Map(),asOf=reportDay(options);let duplicates=0;
  for(const[index,cells]of sheet.rows.slice(header+1).entries()){
   if(!cells.some(v=>clean(v)))continue;
   if(seen.size>=50000)throw new HttpError(422,'Maksimal 50.000 tiket per impor. Pisahkan laporan menjadi beberapa minggu.');
@@ -61,14 +86,14 @@ export function parseDhsm(bytes,extension='xlsx'){
    for(const f of ['ticket','title','site','status'])if(!record[f])throw new HttpError(422,`Kolom ${f} kosong.`);
    if(record.ticket.length>100||record.title.length>500||Object.values(record).some(v=>v.length>5000))throw new HttpError(422,'Isian tiket terlalu panjang.');
    record.ticket=record.ticket.toUpperCase();record.site=record.site.toUpperCase();
-   record.created_date=dhsmDate(raw['created date'],workbook.date1904);record.group=person(record.group);record.engineer=person(record.engineer);record.raw=raw;
+   record.created_date=clean(raw['created date'])?dhsmDate(raw['created date'],workbook.date1904):dhsmCreatedDate(raw.created,asOf,workbook.date1904);record.group=person(record.group);record.engineer=person(record.engineer);record.raw=raw;
    const previous=seen.get(record.ticket);
    if(previous){if(JSON.stringify(previous)!==JSON.stringify(record))throw new HttpError(422,`Nomor ${record.ticket} berulang dengan isi berbeda. Perbaiki duplikasi di Excel.`);duplicates++;}else seen.set(record.ticket,record);
   }catch(error){if(error.status)throw new HttpError(422,`Data tiket urutan ${index+1}: ${error.message}`);throw error;}
  }
  const tickets=[...seen.values()];if(!tickets.length)throw new HttpError(422,'Sheet Incidents Management belum berisi tiket.');
  const summary=summarizeDhsm(tickets),pareto=sourcePareto(workbook.sheets.find(s=>key(s.name)==='pareto analysis'),workbook.date1904,tickets);
- return {tickets,from:summary.coverage.from,to:summary.coverage.to,duplicates,pareto,sheets:[sheet.name,...(pareto?[pareto.sheet]:[])]};
+ return {tickets,from:summary.coverage.from,to:summary.coverage.to,reportDate:asOf||summary.coverage.to,duplicates,pareto,sheets:[sheet.name,...(pareto?[pareto.sheet]:[])]};
 }
 
 export class DhsmRepository{
@@ -78,8 +103,8 @@ export class DhsmRepository{
   return (await db.query(report?'SELECT data FROM fleetsync.dhsm_tickets WHERE import_id=$1':`SELECT DISTINCT ON(t.ticket_id) t.data FROM fleetsync.dhsm_tickets t JOIN fleetsync.dhsm_imports i ON i.id=t.import_id ORDER BY t.ticket_id,i.report_date DESC,i.imported_at DESC,i.id DESC`,report?[report]:[])).rows.map(r=>r.data);
  }
  async import(bytes,{filename='Laporan DHSM.xlsx',reportDate=''}={}){
-  const parsed=parseDhsm(bytes,filename.split('.').at(-1).toLowerCase()),hash=createHash('sha256').update(bytes).digest('hex');
-  const snapshot=reportDate?dhsmDate(reportDate):parsed.to;
+  const parsed=parseDhsm(bytes,filename.split('.').at(-1).toLowerCase(),{filename,reportDate}),hash=createHash('sha256').update(bytes).digest('hex');
+  const snapshot=parsed.reportDate;
   if(snapshot<parsed.to)throw new HttpError(422,'Tanggal laporan tidak boleh sebelum tanggal tiket terakhir pada Excel.');
   return this.db.transaction(async tx=>{
    await tx.query("INSERT INTO fleetsync.app_settings(setting_key,setting_value) VALUES('dhsm_import_lock','1') ON CONFLICT DO NOTHING");
