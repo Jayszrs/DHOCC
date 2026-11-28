@@ -46,7 +46,7 @@ export function createApp({ db:providedDb, storage:providedStorage, mailer:provi
   });
   app.use('/assets',express.static(path.join(ROOT,'frontend/assets'),{dotfiles:'deny',index:false,maxAge:0}));
   app.get('/health',(_req,res)=>res.json({status:'ok',runtime:'node',version:'2.0.0'}));
-  app.use(express.urlencoded({extended:false,limit:'100kb'}));app.use(express.json({limit:'100kb'}));
+  app.use(express.urlencoded({extended:false,limit:'100kb'}));app.use('/radio/export',express.json({limit:'2mb'}));app.use(express.json({limit:'100kb'}));
   let services;
   async function getServices() {
     if(!services) services=(async()=>{const db=providedDb || await database();if(!production&&!providedDb) await initialize(db);const auth=new Auth(db,{production,activationHash}),mail=providedMailer || new Mailer();return {db,storage:providedStorage || new Storage(),auth,recovery:new Recovery(db,auth,mail),mail};})().catch(error=>{services=null;throw error;});
