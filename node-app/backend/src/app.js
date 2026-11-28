@@ -16,6 +16,7 @@ import {lineupFleet} from './fleet-data.js';
 import {cctvRoutes} from './cctv-routes.js';
 import {occRoutes} from './occ-routes.js';
 import {dhsmRoutes} from './dhsm-routes.js';
+import {radioRoutes} from './radio-routes.js';
 import { Repository } from './repository.js';
 import { Storage } from './storage.js';
 import * as validation from './validation.js';
@@ -191,6 +192,7 @@ export function createApp({ db:providedDb, storage:providedStorage, mailer:provi
   cctvRoutes(app,view,url);
   occRoutes(app,view,url,upload);
   dhsmRoutes(app,view,url,upload);
+  radioRoutes(app,view,url);
   app.get('/3d-preview',async(req,res)=>view(req,res,'three-d',{label:'Pratinjau aset 3D'}));
   app.get('/dh-3d-preview.html',(_req,res)=>res.redirect(303,url('3d-preview')));
   for(const page of pages) app.get('/'+page,async(req,res)=>{
