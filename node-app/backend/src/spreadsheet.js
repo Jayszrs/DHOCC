@@ -72,8 +72,8 @@ function document(buffer,extension,{allSheets=false,maxRows=5030}={}) {
   }
   return {rows:sheets[0]?.rows||[],sheets,date1904:['1','true'].includes(String(workbook.workbookPr?.['@_date1904']))};
 }
-export function readSpreadsheetTables(buffer,extension) {
-  try{return document(buffer,extension,{allSheets:true,maxRows:200030});}
+export function readSpreadsheetTables(buffer,extension,{allSheets=true,maxRows=200030}={}) {
+  try{return document(buffer,extension,{allSheets,maxRows});}
   catch(error){if(error instanceof HttpError)throw error;throw new HttpError(422,'File tidak dapat dibaca. Gunakan XLSX atau CSV yang valid.');}
 }
 export function readSpreadsheet(buffer,extension,{fallbackShift='Belum ditentukan'}={}) {

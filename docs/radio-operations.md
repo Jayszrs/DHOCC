@@ -1,12 +1,12 @@
-# Radio Operations — DHOCC
+# Radio Operations
 
-New authenticated route: `/radio` in the existing Node/Express app. Uses existing account roles, TT Firs Neue font, DH symbol, and server-side XLSX/CSV tooling. Responsive desktop/mobile workspace based on the Radio Operations V3 Figma design.
+Buka **Radio Operations** di sidebar DHOCC atau akses `/radio` setelah login. Halaman ini memakai akun dan hak akses edit DHOCC. Pada ponsel, buka navigasi lengkap lewat tombol menu atau pindah ke halaman utama melalui navigasi bawah.
 
-## Run
-From `node-app`: `npm install`, configure existing .env/database, then `npm run dev`. Open Radio Operations from DHOCC navigation. For focused logic tests: `node --test tests/radio-data.test.js`.
+- **Import data** membaca CSV atau sheet pertama XLSX, maksimal 1.000 baris per batch. Pilih tanggal, site, dan shift, lalu petakan kolom, periksa preview, dan konfirmasi. Waktu Excel berupa pecahan hari dinormalisasi dan duplikat diabaikan dalam cakupan tanggal, site, dan shift yang sama.
+- **Import audio** menerima sampai 10 rekaman per batch. Pemutar, input transkrip manual, ekstraksi field umum, serta validasi tersedia tanpa provider. Rekaman contoh berisi suara sintetis. Contoh di dashboard dan file yang dipilih lewat tombol contoh dikecualikan dari ekspor produksi.
+- **Export Center** membuat XLSX dan CSV dari record operasional berstatus Valid. Pilih tanggal, site, atau shift, lalu periksa preview. Saat pembuatan otomatis aktif, perubahan pada data valid menghasilkan file baru yang bisa diunduh dari **File History** selama workspace terbuka. File ekspor yang gagal bisa dicoba ulang.
+- **File History**, **Audit Log**, pengaturan, rekaman, dan data radio tersedia selama sesi halaman. Muat ulang atau keluar dari workspace akan mengakhiri sesi tersebut. **Radio Sources** menyimpan konfigurasi sementara untuk DMR, analog, SIP/RTP, atau PoC. Streaming langsung dan uji koneksi perangkat membutuhkan adapter gateway.
 
-## Implemented
-- Local sample records; import actual XLSX/CSV (first worksheet, up to 1,000 records), header mapping, deduplication, validation, search, filter, actual XLSX/CSV downloads (valid records only).
-- Audio file selection, real browser playback, manual transcript entry, simple pattern extraction, review queue. Optional STT adapter: set RADIO_STT_URL (HTTPS) and RADIO_STT_TOKEN on the server only. The adapter accepts multipart file + language and returns JSON {text:string}. Obtain approval for transmitting internal radio recordings to the configured provider. Do not commit tokens.
-- Import/file history, source configuration and audit events are local session data, lost on reload. There is no persistent radio database, live hardware connection, scheduled auto-export, production monitoring or authentication change. Existing application authentication is reused. No invented radio events. Sample records are marked as examples and excluded from exports. Import actual records to create production files.
-- Figma reference: https://www.figma.com/design/0c7Fdmx3yfZHEqQgZWo60w
+Jalankan `npm run dev` dari `node-app`. Batas file adalah 10 MB lokal dan 4 MB pada Vercel. Atur `RADIO_STT_URL` dan `RADIO_STT_TOKEN` di server untuk transkripsi otomatis. Adapter menerima multipart `file` dan `language` (`id` atau `en`) dengan autentikasi Bearer, lalu mengembalikan JSON `{"text":"..."}`. Di Settings, **Uji koneksi STT** mengirim rekaman contoh setelah konfirmasi.
+
+[Acuan Figma DH Radio Voice to Text](https://www.figma.com/design/0c7Fdmx3yfZHEqQgZWo60w/DH-Radio-Voice-to-Text)

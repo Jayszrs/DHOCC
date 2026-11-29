@@ -1,10 +1,52 @@
-<section class="radio-workspace" id="radio-workspace" data-csrf="<%= csrf %>" data-edit="<%= canEditData ? 'true':'false' %>" data-provider="<%= radioConfigured ? 'true':'false' %>">
- <header class="radio-mobile-header"><button type="button" class="r-button" data-drawer aria-label="Buka menu radio" aria-expanded="false">☰</button><span><img src="<%= asset('dh-symbol.svg') %>" alt="" width="34" height="34"> DH <small>Radio</small></span><span class="r-badge">Site A</span></header>
- <div class="radio-shell">
- <aside class="radio-nav" id="radio-nav" aria-label="Menu Radio Operations"><div class="r-brand"><img src="<%= asset('dh-symbol.svg') %>" width="40" height="40" alt=""><strong>DH</strong><small>Radio Operations</small><button type="button" class="r-button r-close" data-drawer aria-label="Tutup menu">×</button></div><p class="r-eyebrow">OPERATIONS</p>
- <% for(const [key,label,icon] of [['dashboard','Dashboard','grid'],['live','Live Radio','chart'],['import','Import Center','upload'],['review','Validation Queue','check'],['data','Production Data','ticket'],['export','Export Center','download'],['sources','Radio Sources','site'],['history','File History','clock'],['audit','Audit Log','shield'],['settings','Settings','filter']]){ %><button type="button" class="r-nav-item" data-page="<%= key %>"><%- include('../dhsm-icon',{icon}) %><%= label %></button><% } %>
- <div class="r-nav-foot"><p class="r-eyebrow">CONTROL ROOM · SITE A</p><span class="r-badge warning">Gateway belum terhubung</span><p>Workspace lokal · data contoh</p><a href="<%= url('dashboard') %>" class="r-button">Kembali ke DHOCC</a></div></aside><button type="button" class="r-shade" data-drawer aria-label="Tutup menu radio" hidden></button>
- <main class="radio-main" aria-label="Radio Operations"><div id="radio-content"></div></main></div>
- <nav class="radio-bottom" aria-label="Navigasi mobile radio"><% for(const [key,label,icon] of [['dashboard','Home','grid'],['live','Live','chart'],['review','Review','check'],['import','Import','upload'],['data','Data','ticket'],['export','Export','download']]){ %><button type="button" data-page="<%= key %>"><%- include('../dhsm-icon',{icon}) %><span><%= label %></span></button><% } %></nav>
- <dialog class="r-dialog" id="radio-dialog" aria-labelledby="radio-dialog-title"><div class="r-brand"><img src="<%= asset('dh-symbol.svg') %>" width="38" height="38" alt=""><strong>DH</strong></div><div id="radio-feedback" class="r-feedback" aria-hidden="true">✓</div><h2 id="radio-dialog-title"></h2><p id="radio-dialog-message"></p><div id="radio-dialog-actions" class="r-actions"></div></dialog>
+<% const menu=[
+ ['dashboard','Dashboard','Home','home'],['live','Live Radio','Live','radio'],['import','Import Center','Import','upload'],
+ ['review','Validation Queue','Review','check'],['data','Production Data','Data','table'],['export','Export Center','Export','download'],
+ ['sources','Radio Sources','','radio'],['history','File History','','history'],['audit','Audit Log','','file'],['settings','Settings','','settings']
+]; %>
+<section class="radio-workspace" id="radio-workspace" aria-label="Radio Operations"
+  data-csrf="<%= csrf %>" data-edit="<%= canEditData %>" data-provider="<%= radioConfigured %>"
+  data-user="<%= user.name %>" data-upload-limit="<%= radioUploadLimit %>" data-sample="<%= asset('audio/radio-sample-id.mp3') %>">
+  <header class="radio-mobile-header">
+    <button type="button" class="r-button soft" data-drawer="open" aria-label="Buka menu radio" aria-controls="radio-nav" aria-expanded="false" data-icon="menu"></button>
+    <span class="r-brand"><img src="<%= asset('radio-logo.svg') %>" alt="DH" width="96" height="38"><small>Radio</small></span>
+    <span class="r-badge">Site A</span>
+  </header>
+  <div class="radio-shell">
+    <aside class="radio-nav" id="radio-nav" aria-label="Menu Radio Operations">
+      <div class="r-brand"><img src="<%= asset('radio-logo.svg') %>" width="96" height="38" alt="DH"><small>Radio Operations</small></div>
+      <button type="button" class="r-button soft r-close" data-drawer="close" data-icon="close">Tutup</button>
+      <p class="r-nav-label">OPERATIONS</p>
+      <div class="r-drawer-context"><strong>CONTROL ROOM · SITE A</strong><span><%= user.name %></span></div>
+      <nav class="r-nav-links" aria-label="Halaman radio">
+        <% for(const [key,label,,icon] of menu){ %><button type="button" class="r-nav-item" data-page="<%= key %>" data-icon="<%= icon %>"><%= label %></button><% } %>
+      </nav>
+      <div class="r-nav-foot">
+        <p class="r-nav-label">CONTROL ROOM · SITE A</p>
+        <span class="r-badge warning">Gateway belum terhubung</span>
+        <p class="r-account"><%= user.name %> · <%= canEditData ? 'Dispatcher' : 'Lihat data' %></p>
+        <a href="<%= url('dashboard') %>" class="r-button" data-icon="left">Kembali ke DHOCC</a>
+        <form id="radio-logout" method="post" action="<%= url('logout') %>">
+          <input type="hidden" name="csrf" value="<%= csrf %>">
+          <button type="button" class="r-button soft" data-action="logout" data-icon="logout">Keluar</button>
+        </form>
+      </div>
+    </aside>
+    <div class="r-shade" data-drawer="close" hidden></div>
+    <main class="radio-main" id="main-content" tabindex="-1">
+      <div id="radio-content"><h1>Radio Operations</h1><noscript>Aktifkan JavaScript untuk membuka Radio Operations. <a href="<%= url('dashboard') %>">Kembali ke DHOCC</a>.</noscript></div>
+    </main>
+  </div>
+  <nav class="radio-bottom" aria-label="Navigasi mobile radio">
+    <% for(const key of ['dashboard','live','review','import','data','export']){ const [,,label,icon]=menu.find(item=>item[0]===key); %>
+      <button type="button" data-page="<%= key %>" data-icon="<%= key==='live'?'wave':icon %>"><span><%= label %></span></button>
+    <% } %>
+  </nav>
+  <dialog class="r-dialog" id="radio-dialog" aria-labelledby="radio-dialog-title" aria-describedby="radio-dialog-message">
+    <button type="button" class="r-button r-dialog-close" data-action="close-dialog" data-icon="close" aria-label="Tutup dialog"></button>
+    <div class="r-brand"><img src="<%= asset('radio-logo.svg') %>" width="96" height="38" alt="DH"></div>
+    <div id="radio-feedback" class="r-feedback" aria-hidden="true"></div>
+    <h2 id="radio-dialog-title"></h2>
+    <p id="radio-dialog-message"></p>
+    <div id="radio-dialog-actions" class="r-actions"></div>
+  </dialog>
 </section>

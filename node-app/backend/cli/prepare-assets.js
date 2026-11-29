@@ -12,7 +12,7 @@ for(const [source,destination]of [['loaders/GLTFLoader.js','GLTFLoader.js'],['ut
 }
 for(const name of ['three.module.js','three.core.js']) await cp(new URL('node_modules/three/build/'+name,root),new URL('frontend/assets/js/vendor/'+name,root));
 await cp(new URL('node_modules/leaflet/dist/',root),new URL('frontend/assets/js/vendor/leaflet/',root),{recursive:true});
-for(const name of ['css','js','fonts','dh-logo.png','dh-symbol.png','dh-symbol.svg','login-mine-hd.png']) await cp(new URL('frontend/assets/'+name,root),new URL('public/assets/'+name,root),{recursive:true});
+for(const name of ['css','js','fonts','audio','dh-logo.png','dh-symbol.png','dh-symbol.svg','radio-logo.svg','login-mine-hd.png']) await cp(new URL('frontend/assets/'+name,root),new URL('public/assets/'+name,root),{recursive:true});
 // One graph version prevents an old cached leaf module surviving a new entry script.
 const fingerprint=createHash('sha256');
 async function fingerprintFiles(directory){for(const entry of(await readdir(directory,{withFileTypes:true})).sort((a,b)=>a.name.localeCompare(b.name))){const location=new URL(entry.name+(entry.isDirectory()?'/':''),directory);if(entry.isDirectory())await fingerprintFiles(location);else if(/\.(js|css|ejs|glb|woff2)$/.test(entry.name)){fingerprint.update(entry.name);fingerprint.update(/\.(glb|woff2)$/.test(entry.name)?await readFile(location):(await readFile(location,'utf8')).replaceAll('\r\n','\n'));}}}

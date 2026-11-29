@@ -1,94 +1,783 @@
-const root=document.querySelector('#radio-workspace');
-if(root){
-const content=root.querySelector('#radio-content'),dialog=root.querySelector('#radio-dialog'),canEdit=root.dataset.edit==='true',provider=root.dataset.provider==='true',csrf=root.dataset.csrf;
-const H=['Unit','EXC','Load','Material','Time','Valid','Notifikasi'];
-const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const icons={home:'M3 10 12 3l9 7v10H3zM9 20v-7h6v7',radio:'M4 9h16v11H4zM6 9l12-5M7 13h5m-5 4h5m4-2h1',upload:'M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4',download:'M12 4v12m-5-5 5 5 5-5M4 17v4h16v-4',wave:'M3 10v4m4-7v10m5-14v18m5-14v10m4-7v4',check:'M4 12l5 5L20 6',close:'m6 6 12 12M18 6 6 18',alert:'M12 3 2 20h20zM12 9v4m0 3v1',left:'M20 12H4m6-6-6 6 6 6',right:'M4 12h16m-6-6 6 6-6 6',file:'M14 3H5v18h14V8zM14 3v5h5M8 13h8m-8 4h8',search:'M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm5 12 6 6',save:'M4 3h13l3 3v15H4zM8 3v6h8V3M8 21v-8h8v8',settings:'M4 6h16M7 12h10m-7 6h4',history:'M3 12a9 9 0 1 0 3-7M3 4v6h6m3-3v5l4 2',play:'m8 5 12 7-12 7z'};
-const ico=k=>'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+(icons[k]||icons.right)+'"/></svg>';
-const button=(label,action,icon='right',tone='',disabled=false)=>'<button type="button" class="r-button '+tone+'" data-action="'+esc(action)+'"'+(disabled?' disabled':'')+'>'+ico(icon)+esc(label)+'</button>';
-const card=(title,body)=>'<section class="r-card"><h2>'+esc(title)+'</h2>'+body+'</section>';
-const heading=(title,description,actions='')=>'<header class="r-heading"><div><h1>'+esc(title)+'</h1><p>'+esc(description)+'</p></div><div class="r-actions">'+actions+'</div></header>';
-const badge=s=>'<span class="r-badge '+(s==='Valid'?'valid':s==='Invalid'?'invalid':'warning')+'">'+esc(s)+'</span>';
-const notice=s=>'<p class="r-notice">'+esc(s)+'</p>';
-const seed=[['DT2901','EX4040','3','OB','11:42:08','Noise','!'],['DT2902','EX4040','4','OB','11:42:42','Valid','—'],['DT2910','EX4021','2','Coal','11:43:02','Valid','—'],['DT2921','','','','11:43:26','Incomplete','!'],['DT2905','EX4032','5','OB','11:44:10','Valid','—'],['DT2930','EX4021','1','OB','11:46:10','Noise','!']];
-let serial=0;const record=(r,source='Manual')=>({...Object.fromEntries(H.map(k=>[k,String(r[k]??'').trim()])),id:++serial,source});
-let rows=seed.map(r=>record(Object.fromEntries(H.map((k,i)=>[k,r[i]])),'Contoh'));
-let history=[],audit=[],page='dashboard',filter='',search='',material='',uploadData=null,mapping={},pending=[],selected=null,audioFiles=[],audioURL='',transcript='',settings={language:'id',auto:false,format:'xlsx'},exportKind='xlsx',sources=[{name:'DMR / Motorola',type:'TRBOnet / SmartPTT'},{name:'Analog VHF/UHF',type:'Audio interface'},{name:'SIP / RTP',type:'Asterisk'},{name:'PoC radio',type:'Provider API / SDK'}];
-const now=()=>new Date().toLocaleTimeString('id-ID',{hour12:false,timeZone:'Asia/Jakarta'}).replace(/\./g,':');
-const note=s=>audit.unshift({time:now(),text:s});
-const addHistory=(name,type,status)=>history.unshift({name,type,status,time:now()});
-const norm=s=>String(s??'').toLowerCase().replace(/[^a-z0-9]/g,'');
-const aliases={Unit:['unit','unitid','kodealat'],EXC:['exc','excid','excavator'],Load:['load','loadcount','ritase'],Material:['material','materialtype'],Time:['time','recordtime','timestamp'],Valid:['valid','validation','status'],Notifikasi:['notifikasi','notification']};
-function normalize(r){const x=Object.fromEntries(H.map(k=>[k,String(r[k]??'').trim().slice(0,160)]));x.Unit=x.Unit.toUpperCase();x.EXC=x.EXC.toUpperCase();x.Material=x.Material.toUpperCase();const complete=/^[A-Z0-9][A-Z0-9-]{1,39}$/.test(x.Unit)&&/^[A-Z0-9][A-Z0-9-]{1,39}$/.test(x.EXC)&&/^\d{1,6}$/.test(x.Load)&&!!x.Material&&/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(x.Time);x.Valid=x.Valid==='Invalid'?'Invalid':!complete?'Incomplete':x.Valid==='Valid'?'Valid':'Noise';x.Notifikasi=x.Valid==='Valid'?'—':'!';return x;}
-const key=r=>[r.Unit,r.EXC,r.Load,r.Material,r.Time].join('|').toUpperCase();
-function popup(kind,title,message,actions=[['Tutup',null]]){root.querySelector('#radio-feedback').className='r-feedback '+kind;root.querySelector('#radio-feedback').textContent={success:'✓',warning:'!',error:'×',info:'i'}[kind];root.querySelector('#radio-dialog-title').textContent=title;root.querySelector('#radio-dialog-message').textContent=message;const box=root.querySelector('#radio-dialog-actions');box.replaceChildren();actions.forEach(([label,fn],i)=>{const b=document.createElement('button');b.type='button';b.className='r-button '+(!i?kind:'');b.textContent=label;b.addEventListener('click',()=>{dialog.close();if(fn)fn();});box.append(b);});if(!dialog.open)dialog.showModal();}
-function problem(e){popup('error','Proses gagal',e instanceof Error?e.message:String(e));}
-async function request(path,body){const response=await fetch('/radio/'+path,{method:'POST',body,headers:body instanceof FormData?{}:{'Content-Type':'application/json'},credentials:'same-origin'});if(!response.ok){const e=await response.json().catch(()=>({}));throw Error(e.error||'Permintaan gagal ('+response.status+').');}return response;}
-function formFile(f){const fd=new FormData();fd.append('csrf',csrf);fd.append('file',f);return fd;}
-function drawer(open){root.querySelector('.radio-nav').classList.toggle('open',open);root.querySelector('.r-shade').hidden=!open;root.querySelector('.radio-mobile-header [data-drawer]').setAttribute('aria-expanded',String(open));}
-function go(p){if(!['dashboard','live','import','upload','mapping','preview','audio','audio-result','review','record','data','export','export-preview','sources','add-source','history','audit','settings'].includes(p))p='dashboard';if(audioURL){URL.revokeObjectURL(audioURL);audioURL='';}page=p;drawer(false);render();}
-function table(data,cls='',preview=false){return '<div class="r-table-wrap '+cls+'"><table class="r-table"><thead><tr>'+H.map(k=>'<th scope="col">'+k+'</th>').join('')+'</tr></thead><tbody>'+data.map(r=>'<tr>'+H.map(k=>'<td>'+(k==='Unit'&&!preview?'<button class="r-link" type="button" data-record="'+r.id+'">'+esc(r.Unit||'Belum diisi')+'</button>':k==='Valid'?badge(r[k]):esc(r[k]||'—'))+'</td>').join('')+'</tr>').join('')+(!data.length?'<tr><td colspan="7">Tidak ada data.</td></tr>':'')+'</tbody></table></div>';}
-const rowMobile=r=>'<div class="r-card r-record-mobile"><div class="r-list-row"><button type="button" class="r-link" data-record="'+r.id+'">'+esc(r.Unit)+'</button>'+badge(r.Valid)+'</div><p>'+esc([r.EXC,r.Load?'Load '+r.Load:'',r.Material,r.Time].filter(Boolean).join(' · '))+'</p></div>';
-const metric=(label,value,n)=>'<div class="r-card r-metric"><span>'+esc(label)+'</span><strong>'+value+'</strong><small>'+esc(n)+'</small></div>';
-function filters(){return '<div class="r-filters"><select aria-label="Status" data-filter="status">'+['','Valid','Noise','Incomplete','Invalid'].map(x=>'<option value="'+x+'"'+(x===filter?' selected':'')+'>'+(x||'Semua status')+'</option>').join('')+'</select><select aria-label="Material" data-filter="material">'+['',...new Set(rows.map(r=>r.Material).filter(Boolean))].map(x=>'<option value="'+esc(x)+'"'+(x===material?' selected':'')+'>'+esc(x||'Semua material')+'</option>').join('')+'</select><input type="search" placeholder="Cari Unit / EXC" aria-label="Cari unit" data-filter="search" value="'+esc(search)+'">'+button('Terapkan','filter','search')+button('Reset','reset-filter','settings')+'</div>';}
-function filtered(base){return base.filter(r=>(!filter||r.Valid===filter)&&(!material||r.Material===material)&&(!search||[r.Unit,r.EXC].some(v=>v.toLowerCase().includes(search.toLowerCase()))));}
-function fields(r){return '<div class="r-form">'+H.slice(0,5).map(k=>'<label>'+k+'<input name="'+k+'" value="'+esc(r[k]||'')+'" maxlength="160" '+(canEdit?'':'readonly')+' '+(k==='Load'?'inputmode="numeric"':'')+'></label>').join('')+'</div>';}
-function render(){
-const current={upload:'import',mapping:'import',preview:'import',audio:'import','audio-result':'import',record:'review','export-preview':'export','add-source':'sources'}[page]||page;
-root.querySelectorAll('[data-page]').forEach(b=>{if(b.dataset.page===current)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
-const valid=rows.filter(r=>r.Valid==='Valid'),queue=rows.filter(r=>['Noise','Incomplete'].includes(r.Valid));let html='';
-switch(page){
-case 'dashboard':html=heading('Radio Operations','Monitor komunikasi radio & pencatatan produksi otomatis.',button('Live Radio','go:live','radio','primary')+button('Export Excel','go:export','download'))+'<div class="r-actions">'+button('Import data','go:upload','upload','soft',!canEdit)+button('Import audio','go:audio','wave','soft',!canEdit)+'</div><div class="r-context"><span class="r-badge warning">Gateway belum terhubung</span><span>Site A · Shift 1</span><span>Data contoh / sesi lokal</span></div><div class="r-grid">'+metric('Transmisi / record',rows.length,'Sesi ini')+metric('Data valid',valid.length,rows.length?Math.round(valid.length/rows.length*100)+'% dari total':'0%')+metric('Perlu validasi',queue.length,'Noise / incomplete')+metric('Invalid',rows.filter(r=>r.Valid==='Invalid').length,'Ditahan')+'</div><div class="r-pair">'+card('Aktivitas transmisi', '<p>Distribusi record berdasarkan jam · sesi lokal</p><div class="r-chart" role="img" aria-label="Distribusi record per jam">'+Array.from({length:12},(_,i)=>{const hour=String(i+6).padStart(2,'0');const count=rows.filter(r=>r.Time.startsWith(hour+':')).length;return '<span title="'+hour+':00 — '+count+' record" style="height:'+Math.min(100,Math.max(3,count/Math.max(1,rows.length)*100))+'%"></span>';}).join('')+'</div>')+card('Status sistem','<div class="r-list-row">Radio gateway '+badge('Offline')+'</div><div class="r-list-row">Audio capture <span class="r-badge">Import manual</span></div><div class="r-list-row">Speech-to-text <span class="r-badge">'+(provider?'Terkonfigurasi':'Belum dikonfigurasi')+'</span></div><div class="r-list-row">Export <span class="r-badge valid">Tersedia</span></div>'+button('Radio Sources','go:sources','radio'))+'</div>'+card('Data produksi terbaru',table(rows.slice(0,5),'dashboard-table')+rows.slice(0,3).map(rowMobile).join('')+button('Lihat semua data','go:data','file'));break;
-case 'live':html=heading('Live Radio','Monitoring radio · gateway belum terhubung',button('Import audio','go:audio','wave','primary',!canEdit))+notice('Tidak ada koneksi radio aktif. Gunakan import audio atau catat transkrip manual. Tidak ada transmisi palsu yang dibuat.')+card('Radio channel','<div class="r-context"><span class="r-badge warning">Offline</span> Site A · CH 01 / Hauling · Shift 1</div>'+button('Radio Sources','go:sources','radio')+button('Input transkrip manual','go:audio','file','soft',!canEdit))+card('Transmisi terbaru',table(rows));break;
-case 'import':html=heading('Import Center','Import data produksi atau rekaman radio.',button('File History','go:history','history'))+'<div class="r-pair">'+card('Import data Excel / CSV','<p>Upload, mapping kolom, preview validasi dan duplikasi.</p>'+button('Import data','go:upload','upload','primary',!canEdit)+' <a class="r-button" href="/radio/template">'+ico('download')+'Template Excel</a>')+card('Import audio radio','<p>WAV, MP3, M4A, OGG, WebM, FLAC. Putar, transkripsi, review hasil.</p>'+button('Import audio','go:audio','wave','primary',!canEdit))+'</div>'+card('Riwayat terakhir',historyHtml());break;
-case 'upload':html=heading('Import Data','Langkah 1 / 3 · Upload Excel / CSV',button('Kembali','go:import','left'))+card('Pilih file','<div class="r-drop">'+ico('upload')+'<strong>Upload Excel atau CSV</strong><p>Maksimal 10 MB · 1.000 baris · worksheet pertama</p><input id="radio-file" type="file" accept=".xlsx,.csv" '+(!canEdit?'disabled':'')+'></div>'+button('Lanjut mapping','parse','right','primary',!canEdit));break;
-case 'mapping':html=heading('Column Mapping','Langkah 2 / 3 · Sesuaikan header dengan field DH',button('Kembali upload','go:upload','left'))+card('Mapping kolom','<p>Unit, EXC, Load, Material dan Time wajib dipetakan. Data belum valid akan masuk antrean review.</p><div class="r-form">'+H.map(k=>'<label>'+k+'<select data-map="'+k+'"><option value="">Tidak dipetakan</option>'+uploadData.headers.map((h,i)=>'<option value="'+i+'"'+(String(mapping[k])===String(i)?' selected':'')+'>'+esc(h||'Kolom '+(i+1))+'</option>').join('')+'</select></label>').join('')+'</div><div class="r-spacer">'+button('Preview data','preview','check','primary',!canEdit)+'</div>');break;
-case 'preview':{const duplicate=pending.filter(r=>r.duplicate).length;html=heading('Data Preview','Langkah 3 / 3 · Periksa sebelum import',button('Kembali mapping','go:mapping','left'))+'<div class="r-grid">'+metric('Baris',pending.length,'Total')+metric('Valid',pending.filter(r=>!r.duplicate&&r.Valid==='Valid').length,'Siap export')+metric('Perlu review',pending.filter(r=>!r.duplicate&&r.Valid!=='Valid').length,'Perlu cek')+metric('Duplikat',duplicate,'Dilewati')+'</div>'+card('Preview data',table(pending.slice(0,30).map(r=>({...r,Notifikasi:r.duplicate?'Duplikat':r.Notifikasi})),'',true)+'<p>Preview maksimal 30 baris.</p><div class="r-actions">'+button('Konfirmasi import','confirm-import','check','primary',!canEdit)+button('Batalkan import','cancel-import','close')+'</div>');break;}
-case 'audio':html=heading('Import Audio Radio','Pilih rekaman dan transkripsikan atau isi manual.',button('Kembali','go:import','left'))+card('Upload rekaman radio','<div class="r-drop">'+ico('wave')+'<strong>Pilih rekaman radio</strong><p>Maksimal 10 MB per file · pilih beberapa file untuk antrean.</p><input id="radio-audio" type="file" accept=".wav,.mp3,.m4a,.ogg,.webm,.flac" multiple '+(!canEdit?'disabled':'')+'></div><div id="radio-audio-list"></div><p>'+ (provider?'Provider tersedia. Audio yang dipilih dikirim ke endpoint transkripsi perusahaan setelah konfirmasi.':'Provider belum dikonfigurasi. Audio tetap bisa diputar dan ditranskrip manual.')+'</p>'+button('Mulai transkripsi','transcribe','wave','primary',!canEdit)+button('Input manual','manual-transcript','file','soft',!canEdit));audioFiles=[];break;
-case 'audio-result':html=heading('Audio Results','Review audio, transkrip, dan hasil ekstraksi.',button('Kembali upload','go:audio','left'))+card('Rekaman & transkrip',(audioFiles.length?'<audio id="radio-player" controls preload="metadata"></audio>':'')+'<label class="r-field">Teks hasil transkripsi<textarea id="radio-transcript" rows="5" maxlength="10000">'+esc(transcript)+'</textarea></label><div class="r-spacer">'+button('Ekstrak field','extract','wave','soft',!canEdit)+'</div>')+card('Data produksi',fields(extract(transcript))+'<p>Field diekstrak dengan pola sederhana. Operator wajib memeriksa hasil sebelum disimpan.</p>'+button('Simpan hasil audio','save-audio','save','primary',!canEdit)+button('File berikutnya','next-audio','right','',!canEdit||audioFiles.length<2));break;
-case 'review':html=heading('Validation Queue','Periksa record Noise dan Incomplete.')+card('Antrean validasi',filters()+table(filtered(queue)));break;
-case 'record':{const r=rows.find(x=>x.id===selected);if(!r){go('data');return;}html=heading('Review Record',r.Unit+' · '+r.source,button('Kembali antrean','go:review','left'))+card('Status saat ini',badge(r.Valid)+notice('Verifikasi dengan rekaman atau data sumber. Tidak ada audio contoh palsu.'))+card('Koreksi data',fields(r)+'<div class="r-actions r-spacer">'+button('Simpan & validasi','validate','check','success',!canEdit)+button('Data kurang','incomplete','alert','warning',!canEdit)+button('Tandai invalid','invalid','close','error',!canEdit)+'</div>');break;}
-case 'data':html=heading('Production Data','Data produksi sesi ini · hanya record Valid diekspor.',button('Import data','go:upload','upload','soft',!canEdit)+button('Export','go:export','download','primary'))+card('Data produksi',filters()+table(filtered(rows)));break;
-case 'export':html=heading('Export Center','Unduh data valid sebagai XLSX / CSV.')+card('Pengaturan export','<div class="r-form"><label>Format<select id="radio-export-kind"><option value="xlsx">Excel (.xlsx)</option><option value="csv"'+(exportKind==='csv'?' selected':'')+'>CSV (.csv)</option></select></label><label>Cakupan<input readonly value="Semua data valid non-contoh dalam sesi"></label></div><p>Record Noise, Invalid, dan Incomplete tidak dimasukkan. Auto export server belum aktif.</p>'+button('Preview export','export-preview','file','primary'))+card('Riwayat export',historyHtml('Export'));break;
-case 'export-preview':{const real=valid.filter(r=>r.source!=='Contoh');html=heading('Export Preview',real.length+' baris valid · '+exportKind.toUpperCase(),button('Kembali pengaturan','go:export','left'))+card('Preview file',notice('Record contoh tidak disertakan dalam file produksi.')+table(real)+button('Konfirmasi export '+exportKind.toUpperCase(),'download','download','primary',!real.length));break;}
-case 'sources':html=heading('Radio Sources','Daftar jenis radio dan konfigurasi lokal.',button('Tambah sumber','go:add-source','radio','primary',!canEdit))+notice('Gateway hardware / API belum terintegrasi. Konfigurasi di sini bersifat lokal untuk perencanaan.')+card('Sumber radio',sources.map((s,i)=>'<div class="r-list-row"><div><strong>'+esc(s.name)+'</strong><small>'+esc(s.type)+'</small></div><div class="r-actions"><span class="r-badge warning">Belum terhubung</span>'+button('Uji koneksi','test:'+i,'radio')+button('Hapus','remove:'+i,'close','',!canEdit)+'</div></div>').join(''));break;
-case 'add-source':html=heading('Add Radio Source','Tambahkan sumber radio ke daftar konfigurasi sesi.',button('Kembali','go:sources','left'))+card('Informasi sumber','<div class="r-form"><label>Nama sumber<input id="radio-source-name" maxlength="100"></label><label>Tipe radio<select id="radio-source-type">'+['DMR / Motorola','Analog VHF/UHF','SIP / RTP','PoC radio','Lainnya'].map(s=>'<option>'+s+'</option>').join('')+'</select></label></div><div class="r-spacer">'+button('Simpan sumber','save-source','save','primary',!canEdit)+'</div>');break;
-case 'history':html=heading('File History','Riwayat import, transkripsi, dan export selama sesi.')+card('Riwayat file',historyHtml());break;
-case 'audit':html=heading('Audit Log','Aktivitas lokal dalam sesi ini.')+card('Aktivitas sistem & dispatcher',audit.length?audit.map(a=>'<div class="r-list-row"><span>'+esc(a.text)+'</span><small>'+esc(a.time)+'</small></div>').join(''):'<p>Belum ada aktivitas.</p>');break;
-case 'settings':html=heading('Settings','Konfigurasi tampilan dan proses lokal.')+card('Transkripsi & export','<div class="r-form"><label>Bahasa transkripsi<input readonly value="Bahasa Indonesia"></label><label>Format default<select id="radio-default-format"><option value="xlsx">Excel</option><option value="csv"'+(settings.format==='csv'?' selected':'')+'>CSV</option></select></label></div><p>Auto export server dan jadwal shift memerlukan worker serta penyimpanan backend.</p><div class="r-actions">'+button('Simpan pengaturan','settings-save','save','primary',!canEdit)+button('Reset pengaturan','settings-reset','settings','',!canEdit)+'</div>');break;
+import { HEADERS, REQUIRED_FIELDS, SAMPLE_ROWS, SAMPLE_TRANSCRIPT, importTime, normalizeRecord, recordKey } from './radio-record.js';
+import { esc, icon, screens, topLevel } from './radio-view.js';
+
+const root = document.querySelector('#radio-workspace');
+const content = root.querySelector('#radio-content');
+const dialog = root.querySelector('#radio-dialog');
+const nav = root.querySelector('#radio-nav');
+const mobileMenu = root.querySelector('[data-drawer="open"]');
+const mobileLayout = matchMedia('(max-width: 760px)');
+const day = new Intl.DateTimeFormat('en-CA', { timeZone:'Asia/Jakarta', year:'numeric', month:'2-digit', day:'2-digit' });
+const clock = new Intl.DateTimeFormat('id-ID', { timeZone:'Asia/Jakarta', hour:'2-digit', minute:'2-digit',second:'2-digit', hourCycle:'h23' });
+const dateNow = () => day.format(new Date());
+const timeNow = () => clock.format(new Date()).replaceAll('.', ':');
+const newFilters = () => ({ date:'', site:'', shift:'', status:'', material:'', search:'' });
+const newMetadata = () => ({ date:dateNow(), site:'Site A', shift:'1', channel:'CH 01 / Hauling' });
+const newSettings = () => ({ format:'xlsx', language:'id', auto:false });
+const newExport = () => ({ date:'', site:'', shift:'', format:'xlsx', auto:false });
+const newSource = () => ({ name:'', type:'DMR / Motorola', method:'Recording server', endpoint:'', channel:'' });
+const aliases = {
+  Unit:['unit','unitid','kodealat','truck'], EXC:['exc','excid','excavator'], Load:['load','loadcount','ritase'],
+  Material:['material','materialtype'], Time:['time','recordtime','timestamp','waktu','jam'],
+  Valid:['valid','validation','status'], Notifikasi:['notifikasi','notification'],
+};
+const audioExt = /\.(wav|mp3|m4a|ogg|webm|flac)$/i;
+const $ = selector => content.querySelector(selector);
+const value = name => $('[name="' + name + '"]')?.value.trim() || '';
+const fields = () => Object.fromEntries(REQUIRED_FIELDS.map(name => [name,value(name)]));
+const byId = id => s.rows.find(row => row.id === Number(id));
+const fromArray = row => Object.fromEntries(HEADERS.map((field,i) => [field,row[i]]));
+let serial = 0;
+let foreground;
+let autoQueue = Promise.resolve();
+const s = {
+  page:'dashboard', canEdit:root.dataset.edit === 'true', provider:root.dataset.provider === 'true', user:root.dataset.user,
+  uploadLimit:Number(root.dataset.uploadLimit), sample:root.dataset.sample,
+  rows:SAMPLE_ROWS.map(row => ({
+    ...normalizeRecord(fromArray(row)), id:++serial, demo:true, source:'Contoh',
+    site:'Site A', shift:'1', date:'2026-11-28', channel:'CH 01 / Hauling',
+  })),
+  filters:newFilters(), live:{site:'',channel:'',shift:''}, rowLimit:100,
+  dataMeta:newMetadata(), audioMeta:newMetadata(), dataFile:null, upload:null, mapping:{}, pending:[],
+  dataResult:null, audioFiles:[], audioIndex:0, audioRefs:new Map(), selected:null, recordBack:'review',
+  sources:[
+    ['DMR / Motorola','Recording server','CH 01 / Hauling'],
+    ['Analog VHF/UHF','Audio interface','VHF / UHF'],
+    ['SIP / RTP','Audio stream','Asterisk'],
+    ['PoC radio','Provider API / SDK','PoC'],
+  ].map(([type,method,channel]) => ({ ...newSource(), id:++serial, name:type, type, method, channel, example:true })),
+  sourceDraft:newSource(), settings:newSettings(), export:newExport(), savedExport:newExport(),
+  history:[], historyFilter:'', audit:[], auditFilter:{ date:'', kind:'', user:'' },
+};
+s.filteredRows = () => s.rows.filter(row => {
+  const filter = s.filters;
+  const queue = s.page === 'review';
+  return (!queue || ['Noise','Incomplete'].includes(row.Valid)) &&
+    (!filter.status || row.Valid === filter.status) &&
+    (queue || ((!filter.date || row.date === filter.date) && (!filter.site || row.site === filter.site) &&
+      (!filter.shift || row.shift === filter.shift) && (!filter.material || row.Material === filter.material))) &&
+    (!filter.search || [row.Unit,row.EXC].some(label => label.toLowerCase().includes(filter.search.toLowerCase())));
+});
+s.exportRows = scope => s.rows.filter(row => row.Valid === 'Valid' && !row.demo &&
+  (!scope.date || row.date === scope.date) && (!scope.site || row.site === scope.site) && (!scope.shift || row.shift === scope.shift));
+s.exportName = (scope, format) => {
+  const period = scope.date || dateNow();
+  const site = scope.site ? '_' + scope.site.toLowerCase().replaceAll(' ', '-') : '';
+  const shift = scope.shift ? '_shift' + scope.shift : '';
+  return 'production_' + period.replaceAll('-', '') + site + shift + '.' + format;
+};
+s.dataSummary = rows => ({
+  total:rows.length, duplicates:rows.filter(row => row.duplicate).length,
+  valid:rows.filter(row => !row.duplicate && row.Valid === 'Valid').length,
+  review:rows.filter(row => !row.duplicate && ['Noise','Incomplete'].includes(row.Valid)).length,
+});
+
+function audit(kind, message, user = s.user) {
+  s.audit.unshift({ kind, message, user, date:dateNow(), time:timeNow() });
 }
-content.innerHTML=html;
-if(page==='audio-result'&&audioFiles.length){audioURL=URL.createObjectURL(audioFiles[0]);content.querySelector('#radio-player').src=audioURL;}
+function addHistory(type, name, extra) {
+  const entry = { type, name, id:++serial, time:timeNow(), status:'Selesai', ...extra };
+  s.history.unshift(entry);
+  return entry;
 }
-function historyHtml(kind){const h=history.filter(x=>!kind||x.type===kind);return h.length?h.map(x=>'<div class="r-list-row"><div><strong>'+esc(x.name)+'</strong><small>'+esc(x.type)+' · '+esc(x.time)+'</small></div><span class="r-badge '+(x.status==='Selesai'?'valid':'warning')+'">'+esc(x.status)+'</span></div>').join(''):'<p>Belum ada file diproses.</p>';}
-function readFields(){return Object.fromEntries(H.slice(0,5).map(k=>[k,content.querySelector('[name="'+k+'"]')?.value||'']));}
-function extract(text){return {Unit:text.match(/\bDT\s*[-]?\s*(\d{3,6})\b/i)?.[0].replace(/[\s-]/g,'').toUpperCase()||'',EXC:text.match(/\bEX(?:C)?\s*[-]?\s*(\d{3,6})\b/i)?.[0].replace(/[\s-]/g,'').toUpperCase()||'',Load:text.match(/\b(?:load|ritase)\s*(\d{1,6})\b/i)?.[1]||'',Material:text.match(/\b(OB|coal|batubara|overburden)\b/i)?.[1].toUpperCase()||'',Time:text.match(/\b(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?\b/)?.[0]||''};}
-async function download(){const valid=rows.filter(r=>r.Valid==='Valid'&&r.source!=='Contoh');if(!valid.length)throw Error('Tidak ada data valid non-contoh. Import atau input data terlebih dahulu.');const response=await request('export',JSON.stringify({csrf,format:exportKind,rows:valid.map(r=>Object.fromEntries(H.map(k=>[k,r[k]])))}));const blob=await response.blob(),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='radio-production.'+exportKind;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);addHistory(a.download,'Export','Selesai');note('Export '+exportKind.toUpperCase()+' · '+valid.length+' record');popup('success','Export berhasil','File berisi '+valid.length+' record valid siap diunduh.',[['File History',()=>go('history')],['Tutup',null]]);}
-async function act(action){
-if(action.startsWith('go:')){go(action.slice(3));return;}
-if(action==='parse'){const f=content.querySelector('#radio-file').files[0];if(!f)return popup('warning','File belum dipilih','Pilih file Excel atau CSV terlebih dahulu.');const r=await request('parse',formFile(f));uploadData={...await r.json(),name:f.name};mapping=Object.fromEntries(H.map(k=>[k,uploadData.headers.findIndex(h=>aliases[k].includes(norm(h)))]).map(([k,i])=>[k,i<0?'':i]));go('mapping');return;}
-if(action==='preview'){mapping=Object.fromEntries([...content.querySelectorAll('[data-map]')].map(s=>[s.dataset.map,s.value]));const required=H.slice(0,5);if(required.some(k=>mapping[k]==='')||new Set(required.map(k=>mapping[k])).size!==required.length)return popup('warning','Mapping belum lengkap','Petakan lima field wajib ke kolom yang berbeda.');const existing=new Set(rows.filter(r=>r.source!=='Contoh').map(key));pending=uploadData.rows.map(a=>{const r=record(normalize(Object.fromEntries(H.map(k=>[k,mapping[k]===''?'':a[Number(mapping[k])]]))),'Import '+uploadData.name);const k=key(r);r.duplicate=existing.has(k);existing.add(k);return r;});go('preview');return;}
-if(action==='confirm-import'){const insert=pending.filter(r=>!r.duplicate);return popup('info','Konfirmasi import',insert.length+' record akan ditambahkan. '+(pending.length-insert.length)+' duplikat dilewati.',[['Ya, import',()=>{rows.push(...insert);addHistory(uploadData.name,'Import Data','Selesai');note('Import '+insert.length+' record');pending=[];popup('success','Import berhasil',insert.length+' record masuk workspace sesi.',[['Lihat data produksi',()=>go('data')],['Lihat antrean review',()=>go('review')]]);}],['Kembali',null]]);}
-if(action==='cancel-import')return popup('warning','Batalkan import?','Data preview belum disimpan.',[['Ya, batalkan',()=>{pending=[];uploadData=null;go('import');}],['Kembali',null]]);
-if(action==='transcribe'||action==='manual-transcript'){if(action==='manual-transcript'){transcript='';go('audio-result');return;}if(!audioFiles.length)return popup('warning','Audio belum dipilih','Pilih minimal satu rekaman.');if(!provider)return popup('warning','Provider belum dikonfigurasi','Gunakan pemutar audio dan transkrip manual.',[['Input manual',()=>{transcript='';go('audio-result');}],['Kembali',null]]);return popup('info','Mulai transkripsi?','File pertama akan dikirim ke endpoint provider yang dikonfigurasi.',[['Mulai',()=>transcribe().catch(problem)],['Batal',null]]);}
-if(action==='extract'){transcript=content.querySelector('#radio-transcript').value;const r=extract(transcript);H.slice(0,5).forEach(k=>content.querySelector('[name="'+k+'"]').value=r[k]);return popup('info','Ekstraksi selesai','Periksa setiap field. Field yang tidak terdeteksi tetap kosong.');}
-if(action==='save-audio'){const r=normalize({...readFields(),Valid:'Noise'});if(!r.Unit)return popup('warning','Unit belum diisi','Isi minimal identitas unit untuk masuk antrean review.');if(rows.some(x=>x.source!=='Contoh'&&key(x)===key(r)))return popup('warning','Record duplikat','Data identik sudah ada dalam sesi.');rows.push(record(r,'Audio / manual'));addHistory(audioFiles[0]?.name||'Transkrip manual','Import Audio','Selesai');note('Record audio '+r.Unit+' masuk review');return popup('success','Hasil tersimpan','Record masuk antrean validasi. Periksa sebelum export.',[['Review data',()=>go('review')],['Tutup',null]]);}
-if(action==='next-audio'){audioFiles.shift();transcript='';if(provider&&audioFiles.length)return popup('info','Transkripsi file berikutnya?','Kirim rekaman berikutnya ke provider atau isi manual.',[['Transkripsi',()=>transcribe().catch(problem)],['Manual',()=>go('audio-result')]]);go('audio-result');return;}
-if(action==='validate'||action==='incomplete'||action==='invalid'){const r=rows.find(r=>r.id===selected);if(!r)return;const next=normalize({...readFields(),Valid:action==='validate'?'Valid':action==='invalid'?'Invalid':'Noise'});if(action==='validate'&&next.Valid!=='Valid')return popup('warning','Data belum lengkap','Isi Unit, EXC, Load angka, Material, dan Time HH:MM[:SS].');if(action==='incomplete'){next.Valid='Incomplete';next.Notifikasi='!';}const save=()=>{Object.assign(r,next);note(r.Unit+' · '+r.Valid);popup(action==='invalid'?'warning':'success',action==='invalid'?'Record ditandai invalid':'Perubahan tersimpan',r.Unit+' · '+r.Valid,[['Lanjut',()=>go(action==='validate'?'data':'review')]]);};if(action==='invalid')return popup('warning','Tandai record invalid?','Record tidak akan masuk export.',[['Ya, tandai invalid',save],['Batal',null]]);save();return;}
-if(action==='filter'){filter=content.querySelector('[data-filter=status]').value;material=content.querySelector('[data-filter=material]').value;search=content.querySelector('[data-filter=search]').value;render();return;}
-if(action==='reset-filter'){filter=material=search='';render();return;}
-if(action==='export-preview'){exportKind=content.querySelector('#radio-export-kind').value;go('export-preview');return;}
-if(action==='download'){await download();return;}
-if(action.startsWith('test:'))return popup('warning','Gateway belum terhubung','Uji koneksi aktual memerlukan adapter hardware atau API radio.');
-if(action.startsWith('remove:'))return popup('warning','Hapus sumber?','Hanya daftar sesi lokal yang diubah.',[['Hapus',()=>{sources.splice(Number(action.slice(7)),1);note('Sumber lokal dihapus');render();}],['Batal',null]]);
-if(action==='save-source'){const name=content.querySelector('#radio-source-name').value.trim(),type=content.querySelector('#radio-source-type').value;if(!name)return popup('warning','Nama belum diisi','Isi nama sumber radio.');sources.push({name,type});note('Sumber '+name+' ditambahkan');return popup('success','Sumber tersimpan','Konfigurasi lokal berhasil ditambahkan.',[['Lihat sumber',()=>go('sources')]]);}
-if(action==='settings-save'){settings.format=content.querySelector('#radio-default-format').value;exportKind=settings.format;note('Pengaturan lokal disimpan');return popup('success','Pengaturan tersimpan','Format default diperbarui untuk sesi ini.');}
-if(action==='settings-reset')return popup('warning','Reset pengaturan?','Format kembali ke Excel.',[['Reset',()=>{settings.format=exportKind='xlsx';render();popup('success','Pengaturan direset','Format default Excel.');}],['Batal',null]]);
+
+function render() {
+  const active = s.page === 'record' ? topLevel[s.recordBack] || s.recordBack : topLevel[s.page] || s.page;
+  for (const item of root.querySelectorAll('[data-page]')) {
+    if (item.dataset.page === active) item.setAttribute('aria-current','page');
+    else item.removeAttribute('aria-current');
+  }
+  s.audioCurrent = s.audioFiles[s.audioIndex];
+  content.innerHTML = screens[s.page](s);
+  for (const audio of content.querySelectorAll('audio')) {
+    const playback = audio.closest('[data-playback]');
+    for (const event of ['loadedmetadata','timeupdate','play','pause','ended','error']) {
+      audio.addEventListener(event, () => updatePlayer(audio,playback,event));
+    }
+  }
 }
-async function transcribe(){content.innerHTML=heading('Audio Processing','Mengirim rekaman ke provider…')+card('Transkripsi','<progress class="r-progress"></progress><p>Menunggu hasil. Jangan tutup halaman.</p>');try{const f=audioFiles[0];const r=await request('transcribe',formFile(f));transcript=(await r.json()).text;note('Transkripsi '+f.name+' selesai');go('audio-result');}catch(e){go('audio-result');problem(e);}}
-root.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b||b.disabled)return;if(b.hasAttribute('data-drawer')){drawer(!root.querySelector('.radio-nav').classList.contains('open'));return;}if(b.dataset.page){go(b.dataset.page);return;}if(b.dataset.record){selected=Number(b.dataset.record);go('record');return;}if(b.dataset.action){if(!canEdit&&!/^(go:|filter$|reset-filter$|export-preview$|download$|test:)/.test(b.dataset.action))return;b.disabled=true;try{await act(b.dataset.action);}catch(error){problem(error);}finally{if(b.isConnected)b.disabled=false;}}});
-root.addEventListener('change',e=>{if(e.target.id==='radio-audio'){audioFiles=[...e.target.files].filter(f=>f.size<=10*1024*1024&&/\.(wav|mp3|m4a|ogg|webm|flac)$/i.test(f.name));const box=root.querySelector('#radio-audio-list');box.textContent=audioFiles.length?audioFiles.map(f=>f.name).join(' · '):'Tidak ada file yang valid.';if(audioFiles.length!==e.target.files.length)popup('warning','Sebagian file ditolak','Format tidak didukung atau ukuran melebihi 10 MB.');}});
-dialog.addEventListener('click',e=>{if(e.target===dialog){const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close();}});
-document.addEventListener('keydown',e=>{if(e.key==='Escape')drawer(false);});
+
+function openDrawer(open, restore = true) {
+  open = open && mobileLayout.matches;
+  if (!open && !nav.classList.contains('open')) return;
+  nav.classList.toggle('open', open);
+  root.querySelector('.r-shade').hidden = !open;
+  mobileMenu.setAttribute('aria-expanded', String(open));
+  if (open) {
+    nav.setAttribute('role','dialog');
+    nav.setAttribute('aria-modal','true');
+  } else {
+    nav.removeAttribute('role');
+    nav.removeAttribute('aria-modal');
+  }
+  root.querySelector('.radio-mobile-header').inert = open;
+  content.closest('main').inert = open;
+  root.querySelector('.radio-bottom').inert = open;
+  nav.inert = mobileLayout.matches && !open;
+  document.body.classList.toggle('radio-drawer-open', open);
+  if (open) nav.querySelector('[data-drawer]').focus();
+  else if (restore && mobileLayout.matches) mobileMenu.focus();
+}
+
+function go(page, { focus = true, preserveTask = false } = {}) {
+  if (!preserveTask && foreground) {
+    foreground.abort();
+    foreground = null;
+  }
+  if ((s.page === 'review' || page === 'review') && s.page !== page &&
+      !(page === 'review' && s.page === 'record')) s.filters = newFilters();
+  openDrawer(false, false);
+  s.page = page;
+  render();
+  if (focus) {
+    $('h1').focus({ preventScroll:true });
+    window.scrollTo(0,0);
+  }
+}
+
+function popup(tone, title, message, buttons = [['Tutup',null]]) {
+  const symbols = { success:'tick', warning:'alert', danger:'close', confirm:'question', info:'info' };
+  const feedback = root.querySelector('#radio-feedback');
+  feedback.className = 'r-feedback ' + tone;
+  feedback.innerHTML = icon(symbols[tone]);
+  root.querySelector('#radio-dialog-title').textContent = title;
+  root.querySelector('#radio-dialog-message').textContent = message;
+  const box = root.querySelector('#radio-dialog-actions');
+  box.replaceChildren(...buttons.map(([label,callback,symbol],index) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'r-button ' + (index ? '' : tone === 'confirm' || tone === 'info' ? 'primary' : tone);
+    button.innerHTML = icon(symbol || (callback ? 'right' : 'close')) + esc(label);
+    button.addEventListener('click', async () => {
+      dialog.close();
+      try { await callback?.(); }
+      catch (error) { problem(error); }
+    });
+    return button;
+  }));
+  if (!dialog.open) dialog.showModal();
+  (buttons.length > 1 && tone === 'confirm' ? box.lastElementChild : box.firstElementChild).focus();
+}
+
+function problem(error, title = 'Proses gagal') {
+  if (error?.name === 'AbortError') return;
+  popup('danger', title, error.message || String(error));
+}
+
+async function request(action, data, signal) {
+  const multipart = data instanceof FormData;
+  const response = await fetch('/radio/' + action,{
+    method:'POST', body:multipart ? data : JSON.stringify({ ...data, csrf:root.dataset.csrf }),
+    headers:multipart ? {} : {'Content-Type':'application/json'}, signal,
+  });
+  if (response.redirected && !response.url.endsWith('/radio/' + action)) {
+    throw new Error('Sesi telah berakhir. Muat ulang halaman dan masuk kembali.');
+  }
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(body.error || (response.status === 413 ? 'File melebihi batas unggah server.' : 'Permintaan gagal (' + response.status + ').'));
+  }
+  return response;
+}
+function formFile(file) {
+  const data = new FormData();
+  data.append('csrf',root.dataset.csrf);
+  data.append('language',s.settings.language);
+  data.append('file',file);
+  return data;
+}
+
+function chosenFiles(inputId, files, demo = false) {
+  const byteLimit = s.uploadLimit * 1024 * 1024;
+  if (inputId === 'radio-file') {
+    const file = files[0];
+    if (!file?.size || file.size > byteLimit || !/\.(csv|xlsx)$/i.test(file.name)) {
+      popup('danger','Format file tidak didukung','Pilih XLSX atau CSV berisi data, maksimal ' + s.uploadLimit + ' MB.');
+      return;
+    }
+    s.dataFile = file;
+    s.fileExample = demo;
+    s.upload = null;
+  } else {
+    const accepted = files.filter(file => file.size > 0 && file.size <= byteLimit && audioExt.test(file.name)).slice(0,10);
+    if (!accepted.length) {
+      popup('danger','Format audio tidak didukung','Pilih rekaman WAV, MP3, M4A, OGG, WebM, atau FLAC dengan ukuran yang sesuai.');
+      return;
+    }
+    // Previously saved recordings stay available from their record and File History.
+    for (const item of s.audioFiles) {
+      if (item.url && !item.saved) URL.revokeObjectURL(item.url);
+    }
+    s.audioFiles = accepted.map(file => ({ file,demo, url:URL.createObjectURL(file), text:'', fields:{}, meta:{...s.audioMeta} }));
+    s.audioIndex = 0;
+    if (accepted.length !== files.length) {
+      popup('warning','Sebagian file dilewati','Maksimal 10 rekaman per batch. Periksa format dan batas ' + s.uploadLimit + ' MB per file.');
+    }
+  }
+  // Keep the chooser in place so closing the feedback returns focus to it.
+  const status = document.getElementById(inputId).closest('.r-drop').querySelector('[role="status"]');
+  status.textContent = (inputId === 'radio-file' ? [s.dataFile] : s.audioFiles.map(item => item.file))
+    .map(file => file.name).join(' · ');
+}
+
+async function chooseSample(format) {
+  const audio = format === 'audio';
+  const expectedPage = audio ? 'audio' : 'upload';
+  const result = await fetch(audio ? s.sample : '/radio/template?sample=' + format);
+  if (!result.ok || result.redirected) throw new Error('File contoh belum bisa diambil.');
+  const blob = await result.blob();
+  if (s.page !== expectedPage) return;
+  const name = audio ? 'radio-contoh.mp3' : 'radio-contoh.' + format;
+  chosenFiles(audio ? 'radio-audio' : 'radio-file',[new File([blob],name,{type:blob.type})],true);
+  popup('success',audio ? 'Audio contoh dipilih' : 'File contoh ' + format.toUpperCase() + ' dipilih',
+    'Contoh dapat dipakai untuk mencoba alur dan dikecualikan dari export produksi.');
+}
+
+function readMetadata() {
+  const metadata = { date:value('date'), site:value('site'), shift:value('shift'), channel:value('channel') };
+  if (!metadata.date) {
+    popup('warning','Tanggal produksi belum diisi','Pilih tanggal produksi untuk batch ini.');
+    return null;
+  }
+  return metadata;
+}
+
+async function parseData() {
+  if (!s.dataFile) return popup('warning','File belum dipilih','Pilih file Excel atau CSV terlebih dahulu.');
+  const metadata = readMetadata();
+  if (!metadata) return;
+  s.dataMeta = metadata;
+  if (s.upload) {
+    s.upload.meta = metadata;
+    return go('mapping');
+  }
+  const file = s.dataFile;
+  const controller = new AbortController();
+  foreground = controller;
+  try {
+    const response = await request('parse',formFile(file),controller.signal);
+    const parsed = await response.json();
+    if (foreground !== controller || s.dataFile !== file) return;
+    s.upload = { ...parsed, name:file.name, meta:metadata, demo:s.fileExample };
+    s.mapping = Object.fromEntries(HEADERS.map(field => {
+      const index = parsed.headers.findIndex(header => aliases[field].includes(header.toLowerCase().replace(/[^a-z0-9]/g,'')));
+      return [field, index < 0 ? '' : String(index)];
+    }));
+    go('mapping');
+  } finally { if (foreground === controller) foreground = null; }
+}
+
+function previewData() {
+  s.mapping = Object.fromEntries(HEADERS.map(field => [field,value(field)]));
+  const mapped = Object.values(s.mapping).filter(Boolean);
+  if (REQUIRED_FIELDS.some(field => s.mapping[field] === '') || new Set(mapped).size !== mapped.length) {
+    return popup('warning','Mapping belum lengkap','Petakan setiap field wajib ke kolom sumber yang berbeda.');
+  }
+  const existing = new Set(s.rows.filter(row => row.demo === s.upload.demo).map(recordKey));
+  s.pending = s.upload.rows.map(values => {
+    const fields = Object.fromEntries(HEADERS.map(field => [field,s.mapping[field] === '' ? '' : values[Number(s.mapping[field])]]));
+    fields.Time = importTime(fields.Time);
+    const record = { ...s.upload.meta,...normalizeRecord(fields),source:'Import ' + s.upload.name,demo:s.upload.demo };
+    const key = recordKey(record);
+    record.duplicate = existing.has(key);
+    existing.add(key);
+    return record;
+  });
+  go('data-preview');
+}
+
+function finishImport() {
+  const summary = s.dataSummary(s.pending);
+  const batch = s.pending.filter(row => !row.duplicate).map(row => ({...row,id:++serial}));
+  s.rows.unshift(...batch);
+  s.dataResult = addHistory('Import Data',s.upload.name,{ ...summary,demo:s.upload.demo });
+  audit('Import', s.upload.name + ' · ' + batch.length + ' record ditambahkan' + (s.upload.demo ? ' · Contoh' : ''));
+  if (!s.upload.demo && summary.valid) queueAutoExport();
+  s.upload = null;
+  s.dataFile = null;
+  s.pending = [];
+  go('data-result');
+  popup('success','Import berhasil',batch.length + ' record ditambahkan. ' + summary.duplicates + ' duplikat dilewati.',
+    [['Lihat hasil import',null,'eye'],['Lihat antrean review',() => go('review'),'check']]);
+}
+
+const spokenNumbers = { nol:'0', satu:'1', dua:'2', tiga:'3', empat:'4', lima:'5', enam:'6', tujuh:'7', delapan:'8', sembilan:'9' };
+function extract(text, demo = false) {
+  const digits = Object.keys(spokenNumbers).join('|');
+  const readUnit = prefix => {
+    const match = text.match(new RegExp('\\b(' + prefix + ')\\s*[- ]?\\s*(\\d{3,6}\\b|(?:(?:' + digits + ')\\b[ ,]*){3,6})','i'));
+    return match ? match[1].toUpperCase() + match[2].trim().replace(/[a-z]+/gi, word => spokenNumbers[word.toLowerCase()] ?? '').replace(/\D/g,'') : '';
+  };
+  const load = text.match(new RegExp('\\b(?:load|ritase)\\s+(\\d{1,6}|' + digits + ')\\b','i'))?.[1] || '';
+  return {
+    Unit:readUnit('DT'), EXC:readUnit('EXC?'), Load:spokenNumbers[load.toLowerCase()] ?? load,
+    Material:text.match(/\b(OB|coal|batubara|overburden)\b/i)?.[1]?.toUpperCase() ?? '',
+    Time:demo ? '11:42:08' : text.match(/\b(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?\b/)?.[0] ?? '',
+  };
+}
+
+function beginAudio(manual = false) {
+  const metadata = readMetadata();
+  if (!metadata) return;
+  s.audioMeta = metadata;
+  if (!manual && !s.audioFiles.some(item => item.file)) {
+    return popup('warning','Audio belum dipilih','Pilih minimal satu rekaman atau gunakan input manual.');
+  }
+  if (!s.audioFiles.length) {
+    s.audioFiles = [{ text:'',fields:{},demo:false }];
+    s.audioIndex = 0;
+  }
+  for (const item of s.audioFiles) if (!item.saved) item.meta = metadata;
+  const pending = s.audioFiles.filter(item => item.file && !item.saved && !item.text);
+  if (manual || !pending.length) return go('audio-result');
+  if (!s.provider && pending.some(item => !item.demo)) {
+    return popup('warning','Provider belum dikonfigurasi','Gunakan pemutar audio dan isi teks transkripsi secara manual.',
+      [['Input manual',() => go('audio-result'),'edit'],['Kembali',null]]);
+  }
+  popup('confirm','Mulai transkripsi?',pending.every(item => item.demo) ?
+    'Rekaman contoh akan memakai transkrip simulasi yang sudah disiapkan.' :
+    pending.length + ' rekaman akan dikirim ke provider yang dikonfigurasi.',
+    [['Mulai',() => transcribeBatch(pending),'wave'],['Batal',null]]);
+}
+
+async function transcribeBatch(items) {
+  const controller = new AbortController();
+  foreground = controller;
+  s.processing = { total:items.length,done:0,name:items.map(item => item.file.name).join(' · ') };
+  go('audio-processing',{ preserveTask:true });
+  for (const item of items) {
+    let text;
+    try {
+      text = item.demo ? SAMPLE_TRANSCRIPT :
+        (await (await request('transcribe',formFile(item.file),controller.signal)).json()).text;
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      item.error = error.message;
+    }
+    if (foreground !== controller) return;
+    if (text) {
+      item.error = '';
+      item.text = text;
+      item.fields = extract(text,item.demo);
+    }
+    s.processing.done += 1;
+    $('[role="status"]').textContent = s.processing.done + ' dari ' + s.processing.total + ' file selesai diproses.';
+    $('progress').value = s.processing.done;
+    if (item.demo) await new Promise(resolve => setTimeout(resolve, 230));
+    if (foreground !== controller) return;
+  }
+  foreground = null;
+  s.audioIndex = Math.max(0,s.audioFiles.indexOf(items[0]));
+  go('audio-result');
+}
+
+function updateAudioDraft() {
+  const item = s.audioCurrent;
+  if (item.saved) return;
+  item.text = value('transcript');
+  item.fields = fields();
+}
+
+function saveAudio() {
+  updateAudioDraft();
+  const item = s.audioCurrent;
+  const row = { ...item.meta, ...normalizeRecord(item.fields), transcript:item.text, demo:item.demo,
+    source:item.file ? 'Import Audio' : 'Transkrip manual' };
+  if (!row.Unit) return popup('warning','Unit belum diisi','Isi Unit sebelum menyimpan hasil ke antrean review.');
+  if (s.rows.some(other => other.demo === row.demo && recordKey(other) === recordKey(row))) {
+    return popup('warning','Record duplikat','Record yang sama sudah ada dalam sesi ini.');
+  }
+  row.id = ++serial;
+  if (item.url) s.audioRefs.set(row.id,item.url);
+  s.rows.unshift(row);
+  item.saved = true;
+  item.recordId = row.id;
+  item.fields = row;
+  addHistory('Import Audio',item.file?.name || 'Transkrip manual',{ demo:item.demo, recordId:row.id });
+  audit('Import','Record audio ' + row.Unit + ' masuk antrean review');
+  render();
+  popup('success','Hasil audio tersimpan','Periksa dan validasi record sebelum mengekspornya.',
+    [['Review hasil',() => openRecord(row.id),'edit'],['Lanjutkan batch',null]]);
+}
+
+function openRecord(id) {
+  const record = byId(id);
+  if (!record) return;
+  if (s.page === 'audio-result') updateAudioDraft();
+  s.selected = record;
+  s.recordBack = ['dashboard','live','review','data','history','audio-result'].includes(s.page) ? s.page : 'review';
+  go('record');
+}
+function saveRecord(status) {
+  const row = s.selected;
+  const result = normalizeRecord({ ...fields(), Valid:status });
+  if (status === 'Valid' && result.Valid !== 'Valid') {
+    return popup('warning','Data belum lengkap','Isi Unit, EXC, Load berupa angka, Material, dan Time dengan format HH:MM atau HH:MM:SS.');
+  }
+  const updated = { ...row,...result };
+  if (status === 'Valid' && s.rows.some(other => other.id !== row.id && other.demo === row.demo &&
+      other.Valid === 'Valid' && recordKey(other) === recordKey(updated))) {
+    return popup('warning','Record duplikat','Record valid dengan nilai yang sama sudah tersimpan.');
+  }
+  const save = () => {
+    Object.assign(row,result);
+    audit('Validasi',row.Unit + ' · ' + row.Valid + (row.demo ? ' · Contoh' : ''));
+    if (!row.demo) queueAutoExport();
+    if (status === 'Valid') {
+      s.filters = newFilters();
+      go('data');
+      popup('success','Validasi berhasil',row.Unit + (row.demo ? ' berhasil divalidasi sebagai data contoh.' : ' masuk ke data produksi.'),
+        [['Lihat data produksi',null,'table']]);
+    } else {
+      go('review');
+      popup(status === 'Invalid' ? 'danger' : 'warning',status === 'Invalid' ? 'Record ditandai invalid' : 'Data belum lengkap',
+        status === 'Invalid' ? 'Record disimpan di Production Data dengan status Invalid.' : 'Record tetap ada dalam antrean review.',
+        [['Kembali ke antrean',null,'left']]);
+    }
+  };
+  if (status === 'Invalid') {
+    return popup('confirm','Tandai record invalid?','Record dengan status Invalid dikecualikan dari export.',
+      [['Tandai invalid',save,'close'],['Batal',null]]);
+  }
+  save();
+}
+
+function startExport(format) {
+  s.export = { ...s.savedExport,format,date:s.filters.date,site:s.filters.site,shift:s.filters.shift };
+  go('export');
+}
+function readExport() {
+  return { date:value('date'),site:value('site'),shift:value('shift'),format:value('format'),auto:$('[name=auto]').checked };
+}
+async function generateExport(entry, { download = false, retry = false } = {}) {
+  try {
+    const response = await request('export',{ format:entry.format, rows:entry.rows });
+    const blob = await response.blob();
+    const type = entry.format === 'csv' ? 'text/csv' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    if (!blob.size || !blob.type.startsWith(type)) throw new Error('Format file yang diterima tidak sesuai.');
+    entry.status = 'Selesai';
+    entry.blob = blob;
+    entry.error = '';
+    if (download) downloadFile(entry);
+    audit('Export',entry.name + ' · ' + entry.rows.length + ' record valid',entry.auto ? 'Sistem' : s.user);
+    if (s.page === 'history') render();
+    if (!entry.auto || retry) {
+      popup('success','Export berhasil',entry.name + ' · ' + entry.rows.length + ' record valid.',
+        [['File History',() => go('history'),'history'],['Tutup',null]]);
+    }
+  } catch (error) {
+    entry.status = 'Gagal';
+    entry.error = error.message;
+    audit('Export','Export gagal · ' + entry.name,entry.auto ? 'Sistem' : s.user);
+    if (s.page === 'history') render();
+    if (!entry.auto || retry) {
+      popup('danger','Export gagal',error.message,[['Ulangi export',() => generateExport(entry,{download:true,retry:true}),'refresh'],['Kembali',null]]);
+    }
+  }
+}
+function downloadFile(entry) {
+  const link = document.createElement('a');
+  const url = URL.createObjectURL(entry.blob);
+  link.href = url;
+  link.download = entry.name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url),30000);
+}
+function exportBatch(scope, format, { automatic = false, rows = s.exportRows(scope) } = {}) {
+  const entry = addHistory('Export',s.exportName(scope,format),{
+    format,rows:rows.map(row => Object.fromEntries(HEADERS.map(field => [field,row[field]]))),
+    status:'Diproses',auto:automatic,
+  });
+  return generateExport(entry,{ download:!automatic });
+}
+let lastAutomaticSignature = '';
+function queueAutoExport() {
+  if (!s.settings.auto) return;
+  const scope = {...s.savedExport};
+  const rows = s.exportRows(scope).map(row => ({...row}));
+  const signature = JSON.stringify(rows.map(row => HEADERS.map(field => row[field])));
+  if (signature === lastAutomaticSignature) return;
+  lastAutomaticSignature = signature;
+  if (!rows.length) return;
+  autoQueue = autoQueue.then(() => exportBatch(scope,scope.format,{ automatic:true,rows }));
+}
+function saveExport() {
+  s.export = readExport();
+  s.savedExport = {...s.export};
+  s.settings = {...s.settings,format:s.export.format,auto:s.export.auto};
+  lastAutomaticSignature = '';
+  audit('Pengaturan','Pengaturan export disimpan');
+  popup('success','Pengaturan tersimpan',s.settings.auto ? 'Export otomatis aktif selama halaman Radio Operations terbuka.' : 'Export manual tersedia melalui preview.');
+}
+function openHistory(id) {
+  const entry = s.history.find(item => item.id === Number(id));
+  if (!entry || entry.status === 'Diproses') return;
+  if (entry.type === 'Import Data') {
+    s.dataResult = entry;
+    return go('data-result');
+  }
+  if (entry.type === 'Import Audio') return openRecord(entry.recordId);
+  if (entry.status === 'Gagal') return popup('confirm','Ulangi export?',entry.error,[['Ulangi export',() =>
+    generateExport(entry,{download:true,retry:true}),'refresh'],['Batal',null]]);
+  popup('info','Detail export',entry.name + ' · ' + entry.rows.length + ' record · ' + entry.time + ' WIB',
+    [['Unduh file',() => downloadFile(entry),'download'],['Tutup',null]]);
+}
+
+function sourceValues() {
+  return {...s.sourceDraft,name:value('name'),type:value('type'),method:value('method'),endpoint:value('endpoint'),channel:value('channel')};
+}
+function checkSource(source) {
+  if (!source.endpoint) return popup('warning','Endpoint belum diisi','Isi endpoint atau path yang diberikan pengelola radio.');
+  popup('danger','Koneksi radio belum tersedia','Konfigurasi tersimpan di workspace. Uji koneksi aktual memerlukan adapter gateway yang terhubung ke aplikasi.');
+}
+function saveSource() {
+  const source = sourceValues();
+  if (!source.name || !source.endpoint) {
+    return popup('warning','Data belum lengkap','Isi nama dan endpoint atau path sumber radio.');
+  }
+  const index = s.sources.findIndex(item => item.id === source.id);
+  if (index === -1) s.sources.push({...source,id:++serial});
+  else s.sources[index] = {...source,example:false};
+  audit('Sumber',(index === -1 ? 'Tambah sumber ' : 'Ubah sumber ') + source.name);
+  go('sources');
+  popup('success','Sumber tersimpan','Konfigurasi ' + source.name + ' tersedia selama sesi ini.');
+}
+function saveSettings() {
+  s.settings = {...s.settings,language:value('language'),format:value('defaultFormat')};
+  s.export.format = s.savedExport.format = s.settings.format;
+  audit('Pengaturan','Pengaturan radio disimpan');
+  popup('success','Pengaturan tersimpan','Bahasa transkripsi dan format default sudah diperbarui.');
+}
+function testProvider() {
+  if (!s.provider) return popup('danger','Koneksi gagal','Provider speech-to-text belum dikonfigurasi pada server.');
+  popup('confirm','Uji koneksi STT?','Rekaman contoh akan dikirim ke provider yang dikonfigurasi.',
+    [['Uji koneksi',async () => {
+      const response = await fetch(s.sample);
+      if (!response.ok) throw new Error('Rekaman contoh tidak tersedia.');
+      const result = await request('transcribe',formFile(new File([await response.blob()],'radio-contoh.mp3',{type:'audio/mpeg'})));
+      const { text } = await result.json();
+      if (s.page === 'settings') popup('success','Koneksi berhasil','Provider mengembalikan transkrip: ' + text.slice(0,180));
+    },'plug'],['Batal',null]]);
+}
+
+function formatDuration(seconds) {
+  const duration = Math.floor(Number.isFinite(seconds) ? seconds : 0);
+  return String(Math.floor(duration / 60)).padStart(2,'0') + ':' + String(duration % 60).padStart(2,'0');
+}
+function updatePlayer(audio, player, event) {
+  const running = !audio.paused && !audio.ended;
+  player.querySelector('[data-action=play]').disabled = running || Boolean(audio.error);
+  player.querySelector('[data-action=pause]').disabled = !running;
+  player.querySelector('[data-action=stop]').disabled = !running && !audio.currentTime;
+  player.querySelector('.r-timer').textContent = formatDuration(audio.currentTime) + ' / ' + formatDuration(audio.duration);
+  const bars = [...player.querySelectorAll('.r-wave i')];
+  const progress = audio.duration ? audio.currentTime / audio.duration : 0;
+  for (const [index,bar] of bars.entries()) bar.classList.toggle('played',index / bars.length < progress);
+  if (event === 'error') player.querySelector('.r-player-error').hidden = false;
+}
+
+async function playback(action, button) {
+  const player = button.closest('[data-playback]');
+  const audio = player.querySelector('audio');
+  try {
+    if (action === 'play') await audio.play();
+    else {
+      audio.pause();
+      if (action === 'stop') audio.currentTime = 0;
+    }
+  } catch {
+    player.querySelector('.r-player-error').hidden = false;
+  }
+  updatePlayer(audio,player);
+}
+
+function navigate(target) {
+  if (target === 'add-source') s.sourceDraft = newSource();
+  if (s.page === 'audio-result') updateAudioDraft();
+  if (target === 'export' && s.page !== 'export-preview') s.export = {...s.savedExport};
+  go(target);
+}
+
+const viewOnly = new Set(['go','browse','record','more-data','reset-filter','export-preview','format','download',
+  'history','check-source','play','pause','stop','close-dialog','logout']);
+
+async function act(command, button) {
+  const [action, argument] = command.split(':');
+  if (!s.canEdit && !viewOnly.has(action)) return;
+  switch (action) {
+    case 'go': return navigate(argument);
+    case 'browse': return document.getElementById(argument).click();
+    case 'record': return openRecord(argument);
+    case 'sample': return chooseSample(argument);
+    case 'parse': return parseData();
+    case 'data-preview': return previewData();
+    case 'confirm-import': return popup('confirm','Konfirmasi import?',
+      (s.pending.length - s.dataSummary(s.pending).duplicates) + ' record baru akan ditambahkan.',
+      [['Konfirmasi import',finishImport,'check'],['Kembali',null]]);
+    case 'cancel-import': return popup('confirm','Batalkan import?','Perubahan pada batch ini akan dibuang.',
+      [['Ya, batalkan',() => { s.pending = []; s.upload = null; s.dataFile = null; go('import'); },'close'],['Kembali',null]]);
+    case 'restart-import':
+      s.dataFile = null;
+      return go('upload');
+    case 'transcribe': return beginAudio();
+    case 'manual-audio': return beginAudio(true);
+    case 'cancel-transcribe': return go('audio');
+    case 'extract':
+      updateAudioDraft();
+      for (const [field,result] of Object.entries(extract(s.audioCurrent.text,s.audioCurrent.demo))) {
+        if (result) $('[name="' + field + '"]').value = result;
+      }
+      updateAudioDraft();
+      return popup('info','Ekstraksi selesai','Periksa hasil ekstraksi. Isi sendiri nilai yang belum tersedia.');
+    case 'audio-prev':
+    case 'audio-next':
+      updateAudioDraft();
+      s.audioIndex += action === 'audio-prev' ? -1 : 1;
+      return go('audio-result');
+    case 'save-audio': return saveAudio();
+    case 'validate': return saveRecord('Valid');
+    case 'mark-incomplete': return saveRecord('Incomplete');
+    case 'invalidate': return saveRecord('Invalid');
+    case 'more-data':
+      s.rowLimit += 100;
+      render();
+      return $('[data-action=more-data]')?.focus();
+    case 'reset-filter':
+      s.filters = newFilters();
+      render();
+      return $('[data-form=record-filter] select')?.focus();
+    case 'format': return startExport(argument);
+    case 'export-preview':
+      s.export = readExport();
+      return go('export-preview');
+    case 'save-export': return saveExport();
+    case 'download': return exportBatch(s.export,argument);
+    case 'history': return openHistory(argument);
+    case 'edit-source':
+      s.sourceDraft = {...s.sources.find(source => source.id === Number(argument))};
+      return go('add-source');
+    case 'check-source': return checkSource(s.sources.find(source => source.id === Number(argument)));
+    case 'check-source-form': return checkSource(sourceValues());
+    case 'save-source': return saveSource();
+    case 'remove-source': {
+      const source = s.sources.find(item => item.id === Number(argument));
+      return popup('confirm','Hapus sumber radio?',source.name + ' akan dihapus dari daftar konfigurasi.',
+        [['Hapus sumber',() => {
+          s.sources = s.sources.filter(item => item !== source);
+          audit('Sumber','Hapus sumber ' + source.name);
+          render();
+        },'trash'],['Batal',null]]);
+    }
+    case 'save-settings': return saveSettings();
+    case 'test-provider': return testProvider();
+    case 'reset-settings': return popup('confirm','Reset pengaturan?','Bahasa Indonesia dan format Excel akan dipakai kembali. Export otomatis akan dimatikan.',
+      [['Reset',() => {
+        s.settings = newSettings();
+        s.savedExport = newExport();
+        s.export = {...s.savedExport};
+        lastAutomaticSignature = '';
+        audit('Pengaturan','Pengaturan radio direset');
+        render();
+        popup('success','Pengaturan direset','Pengaturan default sudah diterapkan.');
+      },'refresh'],['Batal',null]]);
+    case 'play':
+    case 'pause':
+    case 'stop': return playback(action,button);
+    case 'close-dialog': return dialog.close();
+    case 'logout': return popup('confirm','Keluar dari Radio Operations?','Anda akan keluar dari DHOCC. Data sesi radio yang belum diunduh akan hilang.',
+      [['Keluar',() => document.getElementById('radio-logout').requestSubmit(),'logout'],['Batal',null]]);
+  }
+}
+
+for (const element of root.querySelectorAll('[data-icon]')) element.insertAdjacentHTML('afterbegin',icon(element.dataset.icon));
+nav.inert = mobileLayout.matches;
+mobileLayout.addEventListener('change', () => {
+  if (!mobileLayout.matches) openDrawer(false,false);
+  nav.inert = mobileLayout.matches && !nav.classList.contains('open');
+});
+
+root.addEventListener('click',async event => {
+  const drawer = event.target.closest('[data-drawer]');
+  if (drawer) return openDrawer(drawer.dataset.drawer === 'open');
+  const button = event.target.closest('button');
+  if (!button || button.disabled || button.dataset.pending) return;
+  if (button.dataset.page) return navigate(button.dataset.page);
+  if (!button.dataset.action) return;
+  button.dataset.pending = 'true';
+  try { await act(button.dataset.action, button); }
+  catch (error) { problem(error); }
+  finally { delete button.dataset.pending; }
+});
+
+function formValues(form) {
+  return Object.fromEntries(new FormData(form));
+}
+
+root.addEventListener('submit', event => {
+  const form = event.target.closest('[data-form]');
+  if (!form) return;
+  event.preventDefault();
+  if (form.dataset.form === 'record-filter') {
+    s.filters = {...newFilters(), ...formValues(form),search:String(formValues(form).search || '').trim()};
+    s.rowLimit = 100;
+    const active = document.activeElement?.name;
+    render();
+    ($('[name="' + active + '"]') || $('[data-form=record-filter] [type=submit]'))?.focus();
+  }
+});
+
+root.addEventListener('change',event => {
+  const target = event.target;
+  if (s.canEdit && ['radio-file','radio-audio'].includes(target.id) && target.files.length) {
+    chosenFiles(target.id,[...target.files]);
+    target.value = '';
+    return;
+  }
+  const liveForms = { 'live-filter':'live', 'audit-filter':'auditFilter', 'history-filter':'historyFilter' };
+  const form = target.closest('[data-form]');
+  const filter = liveForms[form?.dataset.form];
+  if (filter) {
+    if (filter === 'historyFilter') s.historyFilter = target.value;
+    else s[filter] = formValues(form);
+    render();
+    $('[name="' + target.name + '"]')?.focus();
+  }
+  if (s.canEdit && ['upload','audio'].includes(s.page) && ['date','site','shift','channel'].includes(target.name)) {
+    const meta = s.page === 'upload' ? s.dataMeta : s.audioMeta;
+    meta[target.name] = target.value;
+  }
+  if (s.page === 'mapping' && HEADERS.includes(target.name)) s.mapping[target.name] = target.value;
+  if (s.page === 'audio-result' && (target.name === 'transcript' || REQUIRED_FIELDS.includes(target.name))) updateAudioDraft();
+});
+
+for (const type of ['dragover','dragleave','drop']) {
+  root.addEventListener(type,event => {
+    const zone = event.target.closest('[data-drop]');
+    if (!zone || !s.canEdit) return;
+    event.preventDefault();
+    zone.classList.toggle('r-drop-active',type === 'dragover');
+    if (type === 'drop') chosenFiles(zone.dataset.drop,[...event.dataTransfer.files]);
+  });
+}
+dialog.addEventListener('click',event => {
+  if (event.target !== dialog) return;
+  const {left,right,top,bottom} = dialog.getBoundingClientRect();
+  if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) dialog.close();
+});
+document.addEventListener('keydown',event => {
+  if (dialog.open || !nav.classList.contains('open')) return;
+  if (event.key === 'Escape') return openDrawer(false);
+  if (event.key !== 'Tab') return;
+  const links = [...nav.querySelectorAll('button:not(:disabled),a[href]')];
+  if (event.shiftKey && document.activeElement === links[0]) {
+    event.preventDefault();
+    links.at(-1).focus();
+  } else if (!event.shiftKey && document.activeElement === links.at(-1)) {
+    event.preventDefault();
+    links[0].focus();
+  }
+});
+
 render();
-}
