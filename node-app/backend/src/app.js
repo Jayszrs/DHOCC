@@ -37,7 +37,13 @@ const upload=multer({storage:multer.memoryStorage(),limits:{fileSize:10*1024*102
 
 export function createApp({ db:providedDb, storage:providedStorage, mailer:providedMailer, production=Boolean(process.env.VERCEL), activationHash=process.env.BOOTSTRAP_CODE_HASH || '' }={}, app=express()) {
   app.disable('x-powered-by');app.set('trust proxy',production?1:false);app.set('views',path.join(ROOT,'frontend/views'));app.set('view engine','ejs');
-  app.use((req,res,next)=>{res.set({'X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'same-origin','Cache-Control':'no-store',"Content-Security-Policy":"default-src 'self'; img-src 'self' blob: data: https://*.supabase.co https://services.arcgisonline.com https://server.arcgisonline.com https://tile.openstreetmap.org; connect-src 'self' blob: https://*.supabase.co; style-src 'self' 'unsafe-inline'; script-src 'self'; media-src 'self' blob: https://*.supabase.co; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"});next();});
+  const pagePolicy="default-src 'self'; img-src 'self' blob: data: https://*.supabase.co https://services.arcgisonline.com https://server.arcgisonline.com https://tile.openstreetmap.org; connect-src 'self' blob: https://*.supabase.co; style-src 'self' 'unsafe-inline'; script-src 'self'; media-src 'self' blob: https://*.supabase.co; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+  const radioWorkerPolicy="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://huggingface.co https://*.huggingface.co https://*.hf.co";
+  app.use((req,res,next)=>{
+    const policy=req.path==='/assets/js/radio-file-worker.js'?radioWorkerPolicy:pagePolicy;
+    res.set({'X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'same-origin','Cache-Control':'no-store','Content-Security-Policy':policy});
+    next();
+  });
   const scriptRoot=path.join(ROOT,'frontend/assets/js'),scriptCache=new Map();
   app.get(/^\/assets\/js\/(.+\.js)$/,async(req,res,next)=>{
     const filename=path.resolve(scriptRoot,req.params[0]);if(!filename.startsWith(scriptRoot+path.sep))return next();

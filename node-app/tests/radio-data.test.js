@@ -36,3 +36,11 @@ test('live radio suppresses chatter and holds missing or conflicting fields for 
   assert.equal(unclear.Valid,'Incomplete');
   assert.deepEqual(exportMatrix([unclear]),[HEADERS]);
 });
+
+test('imported radio transcripts recognize spoken clock times and common numeric punctuation', () => {
+  const announcement='DT 2901, EX 4040, load tiga, material OB.';
+  assert.equal(extractProductionFields(announcement+' Waktu sebelas empat puluh dua.').Time,'11:42');
+  assert.equal(extractProductionFields(announcement+' Jam 11.42.').Time,'11:42');
+  assert.equal(extractProductionFields(announcement+' Waktu 11-42.').Time,'11:42');
+  assert.equal(extractProductionFields(announcement+' Pukul 24.75.').Time,'');
+});

@@ -1,7 +1,8 @@
-import { HEADERS, REQUIRED_FIELDS, SAMPLE_ROWS, SAMPLE_TRANSCRIPT, extractProductionFields, importTime, liveProductionRecord, normalizeRecord, recordKey } from './radio-record.js';
+import { HEADERS, REQUIRED_FIELDS, SAMPLE_ROWS, extractProductionFields, importTime, liveProductionRecord, normalizeRecord, recordKey } from './radio-record.js';
 import { esc, icon, liveResults, screens, topLevel } from './radio-view.js';
 import { createLiveMonitor } from './radio-monitor.js';
 import { createLiveSpeech } from './radio-speech.js';
+import { createFileTranscriber } from './radio-file-stt.js';
 
 const root = document.querySelector('#radio-workspace');
 const content = root.querySelector('#radio-content');
@@ -393,41 +394,47 @@ function beginAudio(manual = false) {
   for (const item of s.audioFiles) if (!item.saved) item.meta = metadata;
   const pending = s.audioFiles.filter(item => item.file && !item.saved && !item.text);
   if (manual || !pending.length) return go('audio-result');
-  if (!s.provider && pending.some(item => !item.demo)) {
-    return popup('warning','Provider belum dikonfigurasi','Gunakan pemutar audio dan isi teks transkripsi secara manual.',
-      [['Input manual',() => go('audio-result'),'edit'],['Kembali',null]]);
-  }
-  popup('confirm','Mulai transkripsi?',pending.every(item => item.demo) ?
-    'Rekaman contoh akan memakai transkrip simulasi yang sudah disiapkan.' :
-    pending.length + ' rekaman akan dikirim ke provider yang dikonfigurasi.',
-    [['Mulai',() => transcribeBatch(pending),'wave'],['Batal',null]]);
+  if (!s.provider || pending.every(item => item.demo)) return transcribeBatch(pending,true);
+  popup('confirm','Mulai transkripsi?',pending.length + ' rekaman akan dikirim ke provider yang dikonfigurasi.',
+    [['Mulai',() => transcribeBatch(pending,false),'wave'],['Batal',null]]);
 }
 
-async function transcribeBatch(items) {
+async function transcribeBatch(items,useLocal) {
   const controller = new AbortController();
   foreground = controller;
   s.processing = { total:items.length,done:0,name:items.map(item => item.file.name).join(' · ') };
   go('audio-processing',{ preserveTask:true });
-  for (const item of items) {
-    let text;
-    try {
-      text = item.demo ? SAMPLE_TRANSCRIPT :
-        (await (await request('transcribe',formFile(item.file),controller.signal)).json()).text;
-    } catch (error) {
-      if (controller.signal.aborted) return;
-      item.error = error.message;
+  const setStage = message => {
+    if (foreground === controller) $('[data-transcribe-stage]').textContent = message;
+  };
+  const local = useLocal ? createFileTranscriber(controller.signal, update => {
+    setStage(update.type === 'download' ? 'Mengunduh model di perangkat · ' +
+      (update.part.includes('encoder') ? 'bagian 1' : 'bagian 2') + ' · ' + update.progress + '%' :
+      'Mengenali ucapan dalam rekaman…');
+  }) : null;
+  try {
+    for (const item of items) {
+      setStage(local ? 'Membaca rekaman dan menyiapkan model di perangkat…' : 'Memproses rekaman dengan provider…');
+      let text;
+      try {
+        text = local ? await local.transcribe(item.file,s.settings.language) :
+          (await (await request('transcribe',formFile(item.file),controller.signal)).json()).text;
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        item.error = error.message;
+      }
+      if (foreground !== controller) return;
+      if (text) {
+        item.error = '';
+        item.text = text;
+        item.fields = extract(text,item.demo);
+      }
+      s.processing.done += 1;
+      $('[data-transcribe-count]').textContent = s.processing.done + ' dari ' + s.processing.total + ' file selesai diproses.';
+      $('progress').value = s.processing.done;
     }
-    if (foreground !== controller) return;
-    if (text) {
-      item.error = '';
-      item.text = text;
-      item.fields = extract(text,item.demo);
-    }
-    s.processing.done += 1;
-    $('[role="status"]').textContent = s.processing.done + ' dari ' + s.processing.total + ' file selesai diproses.';
-    $('progress').value = s.processing.done;
-    if (item.demo) await new Promise(resolve => setTimeout(resolve, 230));
-    if (foreground !== controller) return;
+  } finally {
+    local?.close();
   }
   foreground = null;
   s.audioIndex = Math.max(0,s.audioFiles.indexOf(items[0]));

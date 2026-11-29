@@ -199,7 +199,7 @@ function dashboard(s) {
       aria-label="${chart.map(([hour,count]) => hour + ':00 ' + count + ' record').join(', ')}">
       ${chart.map(([hour,count]) => `<div title="${hour}:00 · ${count} record"><span class="${count === peak ? 'peak' : ''}" style="--bar:${count / peak * 100}%"></span><small>${hour}</small></div>`).join('')}</div>`),
     card('Status sistem',statusRow('Offline', 'Radio gateway', 'warning') + statusRow('Manual', 'Audio capture') +
-      statusRow(s.provider ? 'Siap diuji' : 'Belum aktif', 'Speech-to-text', s.provider ? 'valid' : 'warning') +
+      statusRow(s.provider ? 'Provider' : 'Di browser', 'Transkripsi file', 'valid') +
       statusRow(s.settings.auto ? 'Aktif di sesi' : 'Manual', 'Export', s.settings.auto ? 'valid' : '') +
       go('Radio Sources','sources','radio')),
     'r-dashboard-overview',
@@ -368,13 +368,14 @@ function audioUpload(s) {
         select('Shift','shift',SHIFTS,s.audioMeta.shift,disabled(s.canEdit)),input('Tanggal produksi','date',s.audioMeta.date,'date',readonly(s.canEdit)),
         input('Channel / talkgroup','channel',s.audioMeta.channel,'text','maxlength="80" '+readonly(s.canEdit))) +
         `<p>${s.provider ? 'Rekaman dikirim ke provider transkripsi yang dikonfigurasi setelah konfirmasi.' :
-          'Provider transkripsi belum dikonfigurasi. Isi teks secara manual atau coba rekaman contoh.'}</p>${actions(
+          'Rekaman ditranskripsi di browser. Pada penggunaan pertama, browser mengunduh model pengenalan suara.'}</p>${actions(
           button('Mulai transkripsi','transcribe','wave','primary',!s.canEdit),
-          button('Input manual','manual-audio','edit','',!s.canEdit))}`),'r-equal');
+          button('Tulis transkrip sendiri','manual-audio','edit','',!s.canEdit))}`),'r-equal');
 }
 function audioProcessing(s) {
   return heading('Import Audio · Processing',s.processing.name,actions(button('Batalkan transkripsi','cancel-transcribe','close'))) + audioSteps(1) +
-    card('Transkripsi batch',`<p role="status">${s.processing.done} dari ${s.processing.total} file selesai diproses.</p>
+    card('Transkripsi batch',`<p data-transcribe-count role="status">${s.processing.done} dari ${s.processing.total} file selesai diproses.</p>
+      <p data-transcribe-stage></p>
       <progress class="r-progress" value="${s.processing.done}" max="${s.processing.total}"></progress>`) +
     notice('Periksa hasil transkripsi','Field yang tidak terdeteksi dapat diperbaiki pada langkah berikutnya.');
 }

@@ -29,6 +29,16 @@ test('JavaScript app parity using a real isolated PostgreSQL engine',async t=>{
       assert.equal((await request(app).get('/assets/fonts/tt-firs-neue-bold.ttf')).status,200);
       assert.equal((await request(app).get('/assets/../backend/src/auth.js')).status,303);
     });
+    await t.test('file transcription worker can fetch model weights without widening the page policy',async()=>{
+      const worker=await request(app).get('/assets/js/radio-file-worker.js');
+      assert.equal(worker.status,200);
+      const deploy=JSON.parse(await readFile(new URL('../vercel.json',import.meta.url),'utf8'));
+      const hosted=deploy.headers.find(rule=>rule.source==='/assets/js/radio-file-worker.js');
+      assert.equal(worker.headers['content-security-policy'],hosted.headers[0].value);
+      assert.match(worker.headers['content-security-policy'],/wasm-unsafe-eval.*huggingface\.co/);
+      const page=await request(app).get('/setup');
+      assert.doesNotMatch(page.headers['content-security-policy'],/wasm-unsafe-eval|huggingface\.co/);
+    });
     await t.test('first run and CSRF-protected setup',async()=>{
       assert.equal((await client.get('/lineup')).headers.location,'/setup');
       const setup=await client.get('/setup');assert.equal(setup.status,200);csrf=token(setup);assert.ok(csrf);
