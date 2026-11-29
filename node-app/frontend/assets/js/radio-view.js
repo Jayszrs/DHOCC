@@ -212,12 +212,12 @@ function dashboard(s) {
   </div>`;
 }
 
-function liveInput() {
+function liveInput(s) {
   return `<section class="r-card r-live-input" aria-labelledby="r-live-input-title" data-live-input>
     <div class="r-live-input-header">
       <div class="r-live-input-symbol">${icon('wave')}</div>
       <div><h2 id="r-live-input-title">Audio langsung</h2>
-        <p>Dengarkan audio dari receiver radio yang terhubung ke perangkat ini.</p></div>
+        <p>Pantau suara driver dari receiver yang terhubung ke perangkat ini.</p></div>
       <span class="r-badge" data-monitor-status>Siap</span>
     </div>
     <div class="r-live-input-controls">
@@ -228,28 +228,46 @@ function liveInput() {
       </div>
     </div>
     <p class="r-live-input-message" data-monitor-message role="status"></p>
+    ${s.canEdit ? `<div class="r-live-speech">
+      <div class="r-live-speech-heading"><strong>Input produksi otomatis</strong><span class="r-badge" data-speech-status>Siap</span></div>
+      <p data-speech-message role="status">Aktifkan Dengarkan langsung untuk mulai mencatat.</p>
+      <div class="r-actions" data-speech-install hidden>${button('Siapkan transkripsi','speech-install','download','soft')}</div>
+      <p class="r-live-speech-text" data-speech-interim hidden></p>
+      <div data-speech-latest hidden>
+        <p class="r-live-speech-text" data-speech-final></p>
+        <div class="r-actions"><span class="r-badge" data-speech-result role="status"></span>
+          ${go('Production Data','data','table')}${go('Validation Queue','review','check')}</div>
+      </div>
+    </div>` : ''}
   </section>`;
 }
 
-function live(s) {
-  const rows = s.rows.filter(row => (!s.live.site || row.site === s.live.site) &&
+function liveRows(s) {
+  return s.rows.filter(row => (!s.live.site || row.site === s.live.site) &&
     (!s.live.shift || row.shift === s.live.shift) && (!s.live.channel || row.channel === s.live.channel));
+}
+
+export function liveResults(s) {
+  const rows = liveRows(s);
   const row = rows[0];
+  return `<div class="r-context">${badge('Gateway jaringan offline','warning')}${row ? badge(row.demo ? 'Data simulasi' : row.source) : ''}
+      <span>Transmisi dan hasil ekstraksi.</span></div>` +
+    (row ? pair(transmission(s,row),card(row.demo || row.transcript ? 'Hasil ekstraksi' : 'Data produksi',fields(row,false) +
+      `<p class="r-spacer">${badge(row.Valid)}</p><p>${row.Valid === 'Valid' ? 'Record telah lolos validasi.' : 'Data menunggu validasi dispatcher.'}</p>`),'r-live-pair')
+      : empty('Belum ada transmisi untuk filter ini. Pilih channel lain atau mulai dengarkan receiver.')) +
+    card('Transmisi terbaru',table(rows,{limit:8}));
+}
+
+function live(s) {
   const channels = [...new Set(s.rows.map(record => record.channel).filter(Boolean))];
   return heading('Live Radio Monitoring','Audio, transkripsi, dan hasil ekstraksi dalam satu layar.',
-    actions(row ? button(row.Valid === 'Valid' ? 'Production Data' : 'Review data',
-      row.Valid === 'Valid' ? 'go:data' : 'record:' + row.id, 'edit','primary') : '', go('Radio Sources','sources','radio'))) +
-    liveInput() +
+    actions(go('Validation Queue','review','check'),go('Radio Sources','sources','radio'))) +
+    liveInput(s) +
     actions(go('Import audio','audio','wave','soft',!s.canEdit)) +
     `<form class="r-filters r-live-filters" data-form="live-filter">${select('Site','site',[['','Semua site'], ...SITES],s.live.site)}
       ${select('Channel radio','channel',[['','Semua channel'], ...channels],s.live.channel)}
       ${select('Shift','shift',[['','Semua shift'], ...SHIFTS],s.live.shift)}</form>` +
-    `<div class="r-context">${badge('Gateway offline','warning')}${row ? badge(row.demo ? 'Data simulasi' : row.source) : ''}
-      <span>Putar contoh atau impor rekaman untuk meninjau data.</span></div>` +
-    (row ? pair(transmission(s,row),card(row.demo || row.transcript ? 'Hasil ekstraksi' : 'Data produksi',fields(row,false) +
-      `<p class="r-spacer">${badge(row.Valid)}</p><p>${row.Valid === 'Valid' ? 'Record telah lolos validasi.' : 'Data menunggu validasi dispatcher.'}</p>`),'r-live-pair')
-      : empty('Belum ada transmisi untuk filter ini. Pilih channel lain atau impor rekaman.')) +
-    card('Transmisi terbaru',table(rows,{limit:8}));
+    `<div data-live-results>${liveResults(s)}</div>`;
 }
 
 function review(s) {
@@ -447,7 +465,7 @@ function audit(s) {
   return heading('Audit Log','Riwayat impor, validasi, konfigurasi dan ekspor selama sesi ini.') +
     card('Aktivitas sistem & dispatcher',`<form class="r-filters" data-form="audit-filter">
       ${input('Tanggal','date',s.auditFilter.date,'date')}
-      ${select('Aktivitas','kind',[['','Semua aktivitas'],'Import','Validasi','Export','Pengaturan','Sumber'],s.auditFilter.kind)}
+      @{select('Aktivitas','kind',[['','Semua aktivitas'],'Live Radio','Import','Validasi','Export','Pengaturan','Sumber'],s.auditFilter.kind)}
       ${select('Pengguna','user',[['','Semua pengguna'], ...users],s.auditFilter.user)}
       </form>${rows.length ? rows.map(entry => `<div class="r-list-row"><div><strong>${esc(entry.message)}</strong>
         <small>${esc(entry.user)} · ${entry.kind}</small></div><time>${esc(entry.time)}</time></div>`).join('') :

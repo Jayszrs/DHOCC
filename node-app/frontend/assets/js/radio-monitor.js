@@ -21,7 +21,7 @@ function release(stream) {
   stream?.getTracks().forEach(track => track.stop());
 }
 
-export function createLiveMonitor(root, { icon, pauseRecordings }) {
+export function createLiveMonitor(root, { icon, pauseRecordings, onInputStart, onInputStop }) {
   const output = root.querySelector('#radio-live-output');
   const media = navigator.mediaDevices;
   const supported = Boolean(media?.getUserMedia && 'srcObject' in output);
@@ -95,6 +95,7 @@ export function createLiveMonitor(root, { icon, pauseRecordings }) {
 
   function reset(nextPhase = 'idle', message = '') {
     generation += 1;
+    if (stream) onInputStop();
     output.pause();
     output.srcObject = null;
     output.muted = false;
@@ -153,6 +154,7 @@ export function createLiveMonitor(root, { icon, pauseRecordings }) {
     }
     pauseRecordings();
     output.srcObject = captured;
+    onInputStart(captured.getAudioTracks()[0]);
     void refreshDevices();
     await play(request);
   }

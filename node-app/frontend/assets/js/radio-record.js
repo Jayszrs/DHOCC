@@ -43,3 +43,51 @@ export function recordKey(record) {
     record.Load === '' ? '' : Number(record.Load), record.Material, importTime(record.Time)]
     .map(value => String(value ?? '').toUpperCase()).join('|');
 }
+
+const DIGITS = { nol:'0', satu:'1', dua:'2', tiga:'3', empat:'4', lima:'5', enam:'6', tujuh:'7', delapan:'8', sembilan:'9' };
+const DIGIT_WORD = Object.keys(DIGITS).join('|');
+const CODE_TOKEN = '(?:\\d{1,6}|' + DIGIT_WORD + ')\\b';
+const LOAD_TOKEN = '\\d{1,6}|sepuluh|sebelas|(?:' + DIGIT_WORD + ')(?:\\s+(?:belas|puluh(?:\\s+(?:' + DIGIT_WORD + '))?))?';
+
+function unique(values) {
+  const candidates = [...new Set(values.filter(Boolean))];
+  return candidates.length === 1 ? candidates[0] : '';
+}
+
+function codes(text, prefix) {
+  const pattern = new RegExp('\\b(' + prefix + ')\\s*[- ]?\\s*(' + CODE_TOKEN + '(?:[ -]+' + CODE_TOKEN + '){0,5})','g');
+  return [...text.matchAll(pattern)].map(([,letters,code]) => {
+    const number = code.match(/[a-z]+|\d+/g).map(part => DIGITS[part] ?? part).join('');
+    return /^\d{3,6}$/.test(number) ? letters.replace(/\s/g,'').toUpperCase() + number : '';
+  });
+}
+
+function loadNumber(phrase) {
+  if (/^\d+$/.test(phrase)) return phrase;
+  if (phrase === 'sepuluh') return '10';
+  if (phrase === 'sebelas') return '11';
+  const [first,kind,last] = phrase.split(/\s+/);
+  if (!kind) return DIGITS[first];
+  return String(kind === 'belas' ? 10 + Number(DIGITS[first]) : 10 * Number(DIGITS[first]) + Number(DIGITS[last] ?? 0));
+}
+
+export function extractProductionFields(transcript, fallbackTime = '') {
+  const text = String(transcript).toLowerCase();
+  const units = codes(text,'d\\s*t');
+  const excavators = codes(text,'e\\s*x(?:\\s*c)?');
+  const loads = [...text.matchAll(new RegExp('\\b(?:load|ritase)\\s+(?:(?:ke|nomor|sebanyak)\\s+)?(' + LOAD_TOKEN + ')\\b','g'))]
+    .map(([,phrase]) => loadNumber(phrase));
+  const materials = [...text.matchAll(/\b(o\s*b|overburden|coal|batubara|batu bara)\b/g)]
+    .map(([,material]) => /^(?:o\s*b|overburden)$/.test(material) ? 'OB' : 'COAL');
+  const time = text.match(/\b(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?\b/)?.[0];
+  return {
+    Unit:unique(units), EXC:unique(excavators), Load:unique(loads),
+    Material:unique(materials), Time:time || fallbackTime,
+  };
+}
+
+export function liveProductionRecord(transcript, confidence, receivedTime) {
+  const fields = extractProductionFields(transcript, receivedTime);
+  if (!['Unit','EXC','Load','Material'].some(field => fields[field])) return null;
+  return normalizeRecord({...fields,Valid:confidence >= 0.85 ? 'Valid' : 'Noise'});
+}

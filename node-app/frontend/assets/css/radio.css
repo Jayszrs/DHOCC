@@ -203,6 +203,11 @@
 .r-live-input-controls .r-field { flex: 1 1 240px; max-width: 390px; }
 .radio-workspace .r-live-input-message { min-height: 1.45em; margin: 10px 0 0; font-size: 13px; }
 .r-live-input + .r-actions { margin-bottom: 14px; }
+.r-live-speech { border-top: 1px solid var(--r-border); margin-top: 14px; padding-top: 14px; }
+.r-live-speech-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; }
+.radio-workspace .r-live-speech-text {
+  color: var(--r-ink); background: #f4f5f6; border-radius: 9px; padding: 9px 12px; overflow-wrap: anywhere;
+}
 
 .r-dialog {
   width: min(342px,calc(100% - 32px)); max-height: calc(100dvh - 32px); padding: 23px;

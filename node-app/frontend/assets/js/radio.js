@@ -1,6 +1,7 @@
-import { HEADERS, REQUIRED_FIELDS, SAMPLE_ROWS, SAMPLE_TRANSCRIPT, importTime, normalizeRecord, recordKey } from './radio-record.js';
-import { esc, icon, screens, topLevel } from './radio-view.js';
+import { HEADERS, REQUIRED_FIELDS, SAMPLE_ROWS, SAMPLE_TRANSCRIPT, extractProductionFields, importTime, liveProductionRecord, normalizeRecord, recordKey } from './radio-record.js';
+import { esc, icon, liveResults, screens, topLevel } from './radio-view.js';
 import { createLiveMonitor } from './radio-monitor.js';
+import { createLiveSpeech } from './radio-speech.js';
 
 const root = document.querySelector('#radio-workspace');
 const content = root.querySelector('#radio-content');
@@ -9,6 +10,8 @@ const nav = root.querySelector('#radio-nav');
 const monitor = createLiveMonitor(root, {
   icon,
   pauseRecordings: () => content.querySelectorAll('[data-playback] audio').forEach(audio => audio.pause()),
+  onInputStart: track => { if (s.canEdit) void speech.start(track,s.settings.language); },
+  onInputStop: () => { if (s.canEdit) speech.stop(); },
 });
 const mobileMenu = root.querySelector('[data-drawer="open"]');
 const mobileLayout = matchMedia('(max-width: 760px)');
@@ -42,7 +45,7 @@ const s = {
     ...normalizeRecord(fromArray(row)), id:++serial, demo:true, source:'Contoh',
     site:'Site A', shift:'1', date:'2026-11-28', channel:'CH 01 / Hauling',
   })),
-  filters:newFilters(), live:{site:'',channel:'',shift:''}, rowLimit:100,
+  filters:newFilters(), live:{site:'',channel:'',shift:''}, liveSpeech:null, latestSpeech:null, rowLimit:100,
   dataMeta:newMetadata(), audioMeta:newMetadata(), dataFile:null, upload:null, mapping:{}, pending:[],
   dataResult:null, audioFiles:[], audioIndex:0, audioRefs:new Map(), selected:null, recordBack:'review',
   sources:[
@@ -54,6 +57,13 @@ const s = {
   sourceDraft:newSource(), settings:newSettings(), export:newExport(), savedExport:newExport(),
   history:[], historyFilter:'', audit:[], auditFilter:{ date:'', kind:'', user:'' },
 };
+const speech = createLiveSpeech({
+  onState(state) {
+    s.liveSpeech = state;
+    renderLiveSpeech();
+  },
+  onTransmission: saveLiveTransmission,
+});
 s.filteredRows = () => s.rows.filter(row => {
   const filter = s.filters;
   const queue = s.page === 'review';
@@ -94,12 +104,69 @@ function render() {
   }
   s.audioCurrent = s.audioFiles[s.audioIndex];
   content.innerHTML = screens[s.page](s);
-  if (s.page === 'live') monitor.show();
-  for (const audio of content.querySelectorAll('audio')) {
+  if (s.page === 'live') {
+    monitor.show();
+    renderLiveSpeech();
+  }
+  bindPlayers(content);
+}
+
+function bindPlayers(scope) {
+  for (const audio of scope.querySelectorAll('[data-playback] audio')) {
     const playback = audio.closest('[data-playback]');
     for (const event of ['loadedmetadata','timeupdate','play','pause','ended','error']) {
       audio.addEventListener(event, () => updatePlayer(audio,playback,event));
     }
+  }
+}
+
+function renderLiveSpeech() {
+  const status = $('[data-speech-status]');
+  if (!status) return;
+  const state = s.liveSpeech;
+  if (state) {
+    status.textContent = state.label;
+    status.className = 'r-badge ' + state.tone;
+    const message = $('[data-speech-message]');
+    if (message.textContent !== state.message) message.textContent = state.message;
+    $('[data-speech-install]').hidden = !state.offerInstall;
+    const interim = $('[data-speech-interim]');
+    interim.textContent = state.interim;
+    interim.hidden = !state.interim;
+  }
+  if (s.latestSpeech) {
+    $('[data-speech-latest]').hidden = false;
+    $('[data-speech-final]').textContent = s.latestSpeech.text;
+    const result = $('[data-speech-result]');
+    result.textContent = s.latestSpeech.label;
+    result.className = 'r-badge ' + s.latestSpeech.tone;
+  }
+}
+
+function saveLiveTransmission({text,confidence,receivedAt}) {
+  const time = clock.format(receivedAt).replaceAll('.',':');
+  const fields = liveProductionRecord(text,confidence,time);
+  if (!fields) {
+    s.latestSpeech = {text,label:'Ucapan tanpa field produksi',tone:''};
+    renderLiveSpeech();
+    return;
+  }
+  const row = {
+    ...fields, date:day.format(receivedAt), site:s.live.site || 'Site A',
+    shift:s.live.shift || '1', channel:s.live.channel || 'Receiver lokal',
+    transcript:text, source:'Live Radio', demo:false,
+  };
+  if (s.rows.some(other => !other.demo && recordKey(other) === recordKey(row))) return;
+  s.rows.unshift({...row,id:++serial});
+  audit('Live Radio',(row.Unit || 'Unit belum terdeteksi') + ' · ' + row.Valid,'Sistem');
+  const valid = row.Valid === 'Valid';
+  if (valid) queueAutoExport();
+  s.latestSpeech = {text,label:valid ? 'Masuk Production Data' : 'Masuk Validation Queue',tone:valid ? 'valid' : 'warning'};
+  renderLiveSpeech();
+  const results = $('[data-live-results]');
+  if (results && !results.contains(document.activeElement)) {
+    results.innerHTML = liveResults(s);
+    bindPlayers(results);
   }
 }
 
@@ -308,19 +375,8 @@ function finishImport() {
     [['Lihat hasil import',null,'eye'],['Lihat antrean review',() => go('review'),'check']]);
 }
 
-const spokenNumbers = { nol:'0', satu:'1', dua:'2', tiga:'3', empat:'4', lima:'5', enam:'6', tujuh:'7', delapan:'8', sembilan:'9' };
 function extract(text, demo = false) {
-  const digits = Object.keys(spokenNumbers).join('|');
-  const readUnit = prefix => {
-    const match = text.match(new RegExp('\\b(' + prefix + ')\\s*[- ]?\\s*(\\d{3,6}\\b|(?:(?:' + digits + ')\\b[ ,]*){3,6})','i'));
-    return match ? match[1].toUpperCase() + match[2].trim().replace(/[a-z]+/gi, word => spokenNumbers[word.toLowerCase()] ?? '').replace(/\D/g,'') : '';
-  };
-  const load = text.match(new RegExp('\\b(?:load|ritase)\\s+(\\d{1,6}|' + digits + ')\\b','i'))?.[1] || '';
-  return {
-    Unit:readUnit('DT'), EXC:readUnit('EXC?'), Load:spokenNumbers[load.toLowerCase()] ?? load,
-    Material:text.match(/\b(OB|coal|batubara|overburden)\b/i)?.[1]?.toUpperCase() ?? '',
-    Time:demo ? '11:42:08' : text.match(/\b(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?\b/)?.[0] ?? '',
-  };
+  return extractProductionFields(text,demo ? '11:42:08' : '');
 }
 
 function beginAudio(manual = false) {
@@ -617,6 +673,7 @@ async function act(command, button) {
   const [action, argument] = command.split(':');
   if (!s.canEdit && !viewOnly.has(action)) return;
   switch (action) {
+    case 'speech-install': return speech.install();
     case 'go': return navigate(argument);
     case 'browse': return document.getElementById(argument).click();
     case 'record': return openRecord(argument);
