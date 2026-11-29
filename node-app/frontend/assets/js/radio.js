@@ -1,10 +1,15 @@
 import { HEADERS, REQUIRED_FIELDS, SAMPLE_ROWS, SAMPLE_TRANSCRIPT, importTime, normalizeRecord, recordKey } from './radio-record.js';
 import { esc, icon, screens, topLevel } from './radio-view.js';
+import { createLiveMonitor } from './radio-monitor.js';
 
 const root = document.querySelector('#radio-workspace');
 const content = root.querySelector('#radio-content');
 const dialog = root.querySelector('#radio-dialog');
 const nav = root.querySelector('#radio-nav');
+const monitor = createLiveMonitor(root, {
+  icon,
+  pauseRecordings: () => content.querySelectorAll('[data-playback] audio').forEach(audio => audio.pause()),
+});
 const mobileMenu = root.querySelector('[data-drawer="open"]');
 const mobileLayout = matchMedia('(max-width: 760px)');
 const day = new Intl.DateTimeFormat('en-CA', { timeZone:'Asia/Jakarta', year:'numeric', month:'2-digit', day:'2-digit' });
@@ -89,6 +94,7 @@ function render() {
   }
   s.audioCurrent = s.audioFiles[s.audioIndex];
   content.innerHTML = screens[s.page](s);
+  if (s.page === 'live') monitor.show();
   for (const audio of content.querySelectorAll('audio')) {
     const playback = audio.closest('[data-playback]');
     for (const event of ['loadedmetadata','timeupdate','play','pause','ended','error']) {
@@ -120,6 +126,7 @@ function openDrawer(open, restore = true) {
 }
 
 function go(page, { focus = true, preserveTask = false } = {}) {
+  if (s.page === 'live' && page !== 'live') monitor.stop();
   if (!preserveTask && foreground) {
     foreground.abort();
     foreground = null;
@@ -582,7 +589,10 @@ async function playback(action, button) {
   const player = button.closest('[data-playback]');
   const audio = player.querySelector('audio');
   try {
-    if (action === 'play') await audio.play();
+    if (action === 'play') {
+      monitor.stop();
+      await audio.play();
+    }
     else {
       audio.pause();
       if (action === 'stop') audio.currentTime = 0;

@@ -36,6 +36,7 @@
       <div id="radio-content"><h1>Radio Operations</h1><noscript>Aktifkan JavaScript untuk membuka Radio Operations. <a href="<%= url('dashboard') %>">Kembali ke DHOCC</a>.</noscript></div>
     </main>
   </div>
+  <audio id="radio-live-output" preload="none" hidden></audio>
   <nav class="radio-bottom" aria-label="Navigasi mobile radio">
     <% for(const key of ['dashboard','live','review','import','data','export']){ const [,,label,icon]=menu.find(item=>item[0]===key); %>
       <button type="button" data-page="<%= key %>" data-icon="<%= key==='live'?'wave':icon %>"><span><%= label %></span></button>

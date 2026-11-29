@@ -1,0 +1,192 @@
+const messages = {
+  idle:'Gunakan headset saat memantau audio untuk menghindari umpan balik dari speaker.',
+  requesting:'Izinkan akses input audio di browser.',
+  playing:'Audio diputar langsung di perangkat ini.',
+  muted:'Audio dibisukan. Input masih tersambung.',
+  ready:'Input tersambung. Pilih Putar audio untuk mengaktifkan suara.',
+  unsupported:'Gunakan browser dengan akses input audio melalui HTTPS atau localhost.',
+};
+
+function captureError(error) {
+  const errors = {
+    NotAllowedError:'Izin input ditolak. Izinkan akses mikrofon untuk situs ini, lalu coba lagi.',
+    NotFoundError:'Input audio tidak ditemukan. Sambungkan receiver atau pilih input lain.',
+    OverconstrainedError:'Input yang dipilih tidak tersedia. Pilih input lain.',
+    NotReadableError:'Input tidak dapat dibuka. Coba tutup aplikasi lain yang menggunakannya.',
+  };
+  return errors[error.name] || 'Input audio gagal diaktifkan. Coba sambungkan ulang perangkat.';
+}
+
+function release(stream) {
+  stream?.getTracks().forEach(track => track.stop());
+}
+
+export function createLiveMonitor(root, { icon, pauseRecordings }) {
+  const output = root.querySelector('#radio-live-output');
+  const media = navigator.mediaDevices;
+  const supported = Boolean(media?.getUserMedia && 'srcObject' in output);
+  const panel = () => root.querySelector('[data-live-input]');
+  let stream;
+  let phase = supported ? 'idle' : 'unsupported';
+  let detail = '';
+  let selected = '';
+  let inputs = [];
+  let generation = 0;
+  let deviceRequest = 0;
+  let lastSelect;
+
+  function update() {
+    const current = panel();
+    if (!current) return;
+    const device = current.querySelector('[data-monitor-device]');
+    const toggle = current.querySelector('[data-monitor-toggle]');
+    const sound = current.querySelector('[data-monitor-sound]');
+    const badge = current.querySelector('[data-monitor-status]');
+    const message = current.querySelector('[data-monitor-message]');
+    const requesting = phase === 'requesting';
+    const active = Boolean(stream);
+    const playing = phase === 'playing';
+    const muted = playing && output.muted;
+
+    if (lastSelect !== device) {
+      device.replaceChildren(
+        new Option('Input bawaan perangkat',''),
+        ...inputs.map(({ deviceId, label }, index) => new Option(label || 'Input audio ' + (index + 1),deviceId)),
+      );
+      device.value = selected;
+      lastSelect = device;
+    }
+    device.disabled = !supported || requesting || active;
+    toggle.disabled = !supported;
+    toggle.classList.toggle('primary', !requesting && !active);
+    toggle.classList.toggle('danger', requesting || active);
+    toggle.innerHTML = icon(requesting ? 'close' : active ? 'stop' : 'play') +
+      (requesting ? 'Batalkan' : active ? 'Hentikan audio' : 'Dengarkan langsung');
+
+    sound.hidden = !playing && phase !== 'ready';
+    sound.innerHTML = icon(playing && !muted ? 'mute' : 'volume') +
+      (phase === 'ready' ? 'Putar audio' : muted ? 'Aktifkan suara' : 'Bisukan');
+
+    const status = { idle:'Siap', requesting:'Menunggu izin', playing:muted ? 'Dibisukan' : 'Live',
+      ready:'Tersambung', error:'Input gagal', unsupported:'Tidak tersedia' };
+    badge.textContent = status[phase];
+    badge.className = 'r-badge' + (playing && !muted ? ' valid' :
+      phase === 'error' ? ' invalid' : requesting || phase === 'ready' ? ' warning' : '');
+    const nextMessage = detail || messages[muted ? 'muted' : phase];
+    if (message.textContent !== nextMessage) message.textContent = nextMessage;
+  }
+
+  async function refreshDevices() {
+    if (!supported || !media.enumerateDevices) return;
+    const request = ++deviceRequest;
+    try {
+      const devices = await media.enumerateDevices();
+      if (request !== deviceRequest) return;
+      inputs = devices.filter(device => device.kind === 'audioinput' && device.deviceId &&
+        device.deviceId !== 'default' && device.deviceId !== 'communications');
+      // A browser can hide the list until the first successful permission request.
+      if (!stream && inputs.length && selected && !inputs.some(device => device.deviceId === selected)) selected = '';
+      lastSelect = null;
+      update();
+    } catch {
+      // The system default is available even when the browser limits enumeration.
+    }
+  }
+
+  function reset(nextPhase = 'idle', message = '') {
+    generation += 1;
+    output.pause();
+    output.srcObject = null;
+    output.muted = false;
+    release(stream);
+    stream = undefined;
+    phase = nextPhase;
+    detail = message;
+    update();
+  }
+
+  async function play(request) {
+    try {
+      await output.play();
+      if (request !== generation) return;
+      phase = 'playing';
+    } catch (error) {
+      if (request !== generation) return;
+      if (error.name !== 'NotAllowedError') {
+        reset('error','Audio tidak dapat diputar. Periksa perangkat dan coba lagi.');
+        return;
+      }
+      phase = 'ready';
+    }
+    update();
+  }
+
+  async function start() {
+    const request = ++generation;
+    phase = 'requesting';
+    detail = '';
+    update();
+    const audio = { echoCancellation:false, noiseSuppression:false, autoGainControl:false };
+    if (selected) audio.deviceId = { exact:selected };
+    let captured;
+    try {
+      captured = await media.getUserMedia({ audio, video:false });
+    } catch (error) {
+      if (request === generation) {
+        reset('error',captureError(error));
+        void refreshDevices();
+      }
+      return;
+    }
+    if (request !== generation || !panel()) {
+      release(captured);
+      return;
+    }
+    stream = captured;
+    for (const track of captured.getAudioTracks()) {
+      track.addEventListener('ended', () => {
+        if (stream === captured) {
+          reset('error','Input audio terputus. Sambungkan kembali receiver atau pilih input lain.');
+          void refreshDevices();
+        }
+      });
+    }
+    pauseRecordings();
+    output.srcObject = captured;
+    void refreshDevices();
+    await play(request);
+  }
+
+  function stop() {
+    if (stream || phase === 'requesting') reset();
+  }
+
+  root.addEventListener('click', event => {
+    if (event.target.closest('[data-monitor-toggle]') && supported) {
+      if (stream || phase === 'requesting') stop();
+      else void start();
+    }
+    if (event.target.closest('[data-monitor-sound]')) {
+      if (phase === 'ready') void play(generation);
+      else if (phase === 'playing') {
+        output.muted = !output.muted;
+        update();
+      }
+    }
+  });
+  root.addEventListener('change', event => {
+    if (event.target.matches('[data-monitor-device]')) selected = event.target.value;
+  });
+  media?.addEventListener('devicechange', () => {
+    if (panel()) void refreshDevices();
+  });
+  window.addEventListener('pagehide', stop);
+
+  return {
+    show() {
+      update();
+      void refreshDevices();
+    },
+    stop,
+  };
+}

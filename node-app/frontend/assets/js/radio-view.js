@@ -13,6 +13,7 @@ const paths = {
   eye:'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zm10-3a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
   logout:'M11 4H4v16h7m-2-8h12m-4-4 4 4-4 4', menu:'M4 6h16M4 12h16M4 18h16', plus:'M12 4v16M4 12h16',
   trash:'M4 7h16M7 7l1 13h8l1-13M9 7V4h6v3m-5 4v5m4-5v5', plug:'M6 8h12v4a6 6 0 0 1-12 0zm3 0V3m6 5V3m-3 15v4',
+  volume:'M3 9h4l5-4v14l-5-4H3zm13 0a4 4 0 0 1 0 6m2-8a7 7 0 0 1 0 10', mute:'M3 9h4l5-4v14l-5-4H3zm13 1 5 5m0-5-5 5',
   info:'M12 11v6m0-10v1', question:'M9 8a3 3 0 1 1 4 3c-1 .5-1 1-1 2m0 3v1', calendar:'M4 6h16v14H4zM4 10h16M8 4v4m8-4v4',
 };
 export function icon(name) {
@@ -211,6 +212,25 @@ function dashboard(s) {
   </div>`;
 }
 
+function liveInput() {
+  return `<section class="r-card r-live-input" aria-labelledby="r-live-input-title" data-live-input>
+    <div class="r-live-input-header">
+      <div class="r-live-input-symbol">${icon('wave')}</div>
+      <div><h2 id="r-live-input-title">Audio langsung</h2>
+        <p>Dengarkan audio dari receiver radio yang terhubung ke perangkat ini.</p></div>
+      <span class="r-badge" data-monitor-status>Siap</span>
+    </div>
+    <div class="r-live-input-controls">
+      <label class="r-field">Input audio<select data-monitor-device><option value="">Input bawaan perangkat</option></select></label>
+      <div class="r-actions">
+        <button type="button" class="r-button primary" data-monitor-toggle>${icon('play')}<span>Dengarkan langsung</span></button>
+        <button type="button" class="r-button" data-monitor-sound hidden>${icon('volume')}<span>Bisukan</span></button>
+      </div>
+    </div>
+    <p class="r-live-input-message" data-monitor-message role="status"></p>
+  </section>`;
+}
+
 function live(s) {
   const rows = s.rows.filter(row => (!s.live.site || row.site === s.live.site) &&
     (!s.live.shift || row.shift === s.live.shift) && (!s.live.channel || row.channel === s.live.channel));
@@ -219,6 +239,7 @@ function live(s) {
   return heading('Live Radio Monitoring','Audio, transkripsi, dan hasil ekstraksi dalam satu layar.',
     actions(row ? button(row.Valid === 'Valid' ? 'Production Data' : 'Review data',
       row.Valid === 'Valid' ? 'go:data' : 'record:' + row.id, 'edit','primary') : '', go('Radio Sources','sources','radio'))) +
+    liveInput() +
     actions(go('Import audio','audio','wave','soft',!s.canEdit)) +
     `<form class="r-filters r-live-filters" data-form="live-filter">${select('Site','site',[['','Semua site'], ...SITES],s.live.site)}
       ${select('Channel radio','channel',[['','Semua channel'], ...channels],s.live.channel)}

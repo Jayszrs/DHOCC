@@ -45,6 +45,19 @@ test('JavaScript app parity using a real isolated PostgreSQL engine',async t=>{
         assert.ok(!result.text.includes('<?php'));assert.ok(!result.text.includes('index.php'));
       }
     });
+    await t.test('Radio Operations replaces the DHOCC sidebar and provides a way back',async()=>{
+      const radio=await client.get('/radio');
+      assert.equal(radio.status,200);
+      assert.equal(radio.text.match(/id="radio-nav"/g)?.length,1);
+      assert.doesNotMatch(radio.text,/id="sidebar"/);
+      assert.match(radio.text,/<a href="\/dashboard"[^>]*>Kembali ke DHOCC<\/a>/);
+
+      const dashboard=await client.get('/dashboard');
+      assert.equal(dashboard.status,200);
+      assert.match(dashboard.text,/id="sidebar"/);
+      assert.doesNotMatch(dashboard.text,/id="radio-nav"/);
+      assert.match(dashboard.text,/href="\/radio"/);
+    });
     await t.test('validated filters and mutating methods',async()=>{
       assert.equal((await client.get('/lineup?site=INVALID')).status,422);
       assert.equal((await client.get('/lineup?work_date=2026-02-31')).status,422);
