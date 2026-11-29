@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
 import {normalizeRecord,exportMatrix,HEADERS} from '../backend/src/radio-data.js';
-import {extractProductionFields,importTime,liveProductionRecord,recordKey} from '../frontend/assets/js/radio-record.js';
+import {extractProductionFields,importTime,liveProductionRecord,matchesAudioReference,radioAudioReference,recordKey} from '../frontend/assets/js/radio-record.js';
 const valid={Unit:'dt2901',EXC:'ex4040',Load:'3',Material:'ob',Time:'11:42:08',Valid:'Valid'};
 test('normalizes valid record and notification',()=>{const r=normalizeRecord(valid);assert.equal(r.Unit,'DT2901');assert.equal(r.Valid,'Valid');assert.equal(r.Notifikasi,'—');});
 test('incomplete data cannot be exported as valid',()=>{assert.equal(normalizeRecord({...valid,Time:''}).Valid,'Incomplete');assert.equal(normalizeRecord({...valid,Load:'abc'}).Valid,'Incomplete');});
@@ -43,4 +44,21 @@ test('imported radio transcripts recognize spoken clock times and common numeric
   assert.equal(extractProductionFields(announcement+' Jam 11.42.').Time,'11:42');
   assert.equal(extractProductionFields(announcement+' Waktu 11-42.').Time,'11:42');
   assert.equal(extractProductionFields(announcement+' Pukul 24.75.').Time,'');
+});
+
+test('short equipment IDs from misrecognized speech stay blank', () => {
+  const fields=extractProductionFields('Ini unit DT291, Excavator AX-4-0. Load 3, Material OB. Waktu 11-42.');
+  assert.deepEqual(fields,{Unit:'',EXC:'',Load:'3',Material:'OB',Time:'11:42'});
+  const live=liveProductionRecord('DT291, EX4040, load 3, material OB.',.99,'11:42:08');
+  assert.equal(live.Valid,'Incomplete');
+});
+
+test('reference fields require an exact match to the official audio bytes', async () => {
+  const audio=await readFile(new URL('../frontend/assets/audio/radio-sample-id.mp3',import.meta.url));
+  const reference=await radioAudioReference(new File([audio],'renamed-example.mp3'));
+  assert.deepEqual(reference.fields,{Unit:'DT2901',EXC:'EX4040',Load:'3',Material:'OB',Time:'11:42:08'});
+  assert.ok(matchesAudioReference(reference.fields,reference));
+  assert.ok(!matchesAudioReference({...reference.fields,Unit:'DT2910'},reference));
+  audio[audio.length-1]^=1;
+  assert.equal(await radioAudioReference(new File([audio],'radio-sample-id.mp3')),null);
 });

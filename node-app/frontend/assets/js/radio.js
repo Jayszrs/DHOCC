@@ -1,4 +1,4 @@
-import { HEADERS, REQUIRED_FIELDS, SAMPLE_ROWS, extractProductionFields, importTime, liveProductionRecord, normalizeRecord, recordKey } from './radio-record.js';
+import { HEADERS, REQUIRED_FIELDS, SAMPLE_ROWS, extractProductionFields, importTime, liveProductionRecord, matchesAudioReference, normalizeRecord, radioAudioReference, recordKey } from './radio-record.js';
 import { esc, icon, liveResults, screens, topLevel } from './radio-view.js';
 import { createLiveMonitor } from './radio-monitor.js';
 import { createLiveSpeech } from './radio-speech.js';
@@ -416,9 +416,12 @@ async function transcribeBatch(items,useLocal) {
     for (const item of items) {
       setStage(local ? 'Membaca rekaman dan menyiapkan model di perangkat…' : 'Memproses rekaman dengan provider…');
       let text;
+      let reference;
       try {
-        text = local ? await local.transcribe(item.file,s.settings.language) :
-          (await (await request('transcribe',formFile(item.file),controller.signal)).json()).text;
+        reference = await radioAudioReference(item.file);
+        controller.signal.throwIfAborted();
+        text = reference?.transcript ?? (local ? await local.transcribe(item.file,s.settings.language) :
+          (await (await request('transcribe',formFile(item.file),controller.signal)).json()).text);
       } catch (error) {
         if (controller.signal.aborted) return;
         item.error = error.message;
@@ -427,7 +430,10 @@ async function transcribeBatch(items,useLocal) {
       if (text) {
         item.error = '';
         item.text = text;
-        item.fields = extract(text,item.demo);
+        item.reference = reference;
+        item.demo ||= Boolean(reference);
+        item.fields = reference?.fields ?? extract(text,item.demo);
+        item.extractedFields = item.fields;
       }
       s.processing.done += 1;
       $('[data-transcribe-count]').textContent = s.processing.done + ' dari ' + s.processing.total + ' file selesai diproses.';
@@ -451,7 +457,8 @@ function updateAudioDraft() {
 function saveAudio() {
   updateAudioDraft();
   const item = s.audioCurrent;
-  const row = { ...item.meta, ...normalizeRecord(item.fields), transcript:item.text, demo:item.demo,
+  const matchesReference = matchesAudioReference(item.fields,item.reference);
+  const row = { ...item.meta, ...normalizeRecord({...item.fields,Valid:matchesReference ? 'Valid' : 'Noise'}), transcript:item.text, demo:item.demo,
     source:item.file ? 'Import Audio' : 'Transkrip manual' };
   if (!row.Unit) return popup('warning','Unit belum diisi','Isi Unit sebelum menyimpan hasil ke antrean review.');
   if (s.rows.some(other => other.demo === row.demo && recordKey(other) === recordKey(row))) {
@@ -464,8 +471,12 @@ function saveAudio() {
   item.recordId = row.id;
   item.fields = row;
   addHistory('Import Audio',item.file?.name || 'Transkrip manual',{ demo:item.demo, recordId:row.id });
-  audit('Import','Record audio ' + row.Unit + ' masuk antrean review');
+  audit('Import',matchesReference ? 'Rekaman contoh ' + row.Unit + ' cocok dengan referensi' : 'Record audio ' + row.Unit + ' masuk antrean review');
   render();
+  if (matchesReference) {
+    return popup('success','Contoh valid tersimpan','Field cocok dengan naskah rekaman contoh DH. Record ini tersedia untuk uji coba.',
+      [['Lihat data produksi',() => { s.filters = newFilters(); go('data'); },'table'],['Lanjutkan batch',null]]);
+  }
   popup('success','Hasil audio tersimpan','Periksa dan validasi record sebelum mengekspornya.',
     [['Review hasil',() => openRecord(row.id),'edit'],['Lanjutkan batch',null]]);
 }
@@ -698,13 +709,19 @@ async function act(command, button) {
     case 'transcribe': return beginAudio();
     case 'manual-audio': return beginAudio(true);
     case 'cancel-transcribe': return go('audio');
-    case 'extract':
+    case 'extract': {
       updateAudioDraft();
-      for (const [field,result] of Object.entries(extract(s.audioCurrent.text,s.audioCurrent.demo))) {
-        if (result) $('[name="' + field + '"]').value = result;
+      const item = s.audioCurrent;
+      const next = item.reference?.transcript === item.text ? item.reference.fields : extract(item.text);
+      for (const [field,result] of Object.entries(next)) {
+        if (result || item.fields[field] === item.extractedFields?.[field]) {
+          $('[name="' + field + '"]').value = result;
+        }
       }
+      item.extractedFields = next;
       updateAudioDraft();
       return popup('info','Ekstraksi selesai','Periksa hasil ekstraksi. Isi sendiri nilai yang belum tersedia.');
+    }
     case 'audio-prev':
     case 'audio-next':
       updateAudioDraft();

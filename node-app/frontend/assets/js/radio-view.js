@@ -1,4 +1,4 @@
-import { HEADERS, REQUIRED_FIELDS, SAMPLE_TRANSCRIPT } from './radio-record.js';
+import { HEADERS, REQUIRED_FIELDS, SAMPLE_TRANSCRIPT, matchesAudioReference } from './radio-record.js';
 
 const paths = {
   home:'M3 10 12 3l9 7v10H3zM9 20v-7h6v7', radio:'M4 9h16v11H4zM6 9l12-5M7 13h5m-5 4h5m4-2h1',
@@ -368,7 +368,7 @@ function audioUpload(s) {
         select('Shift','shift',SHIFTS,s.audioMeta.shift,disabled(s.canEdit)),input('Tanggal produksi','date',s.audioMeta.date,'date',readonly(s.canEdit)),
         input('Channel / talkgroup','channel',s.audioMeta.channel,'text','maxlength="80" '+readonly(s.canEdit))) +
         `<p>${s.provider ? 'Rekaman dikirim ke provider transkripsi yang dikonfigurasi setelah konfirmasi.' :
-          'Rekaman ditranskripsi di browser. Pada penggunaan pertama, browser mengunduh model pengenalan suara.'}</p>${actions(
+          'Rekaman ditranskripsi di browser. Rekaman operasional membutuhkan unduhan model sekitar 250 MB pada penggunaan pertama.'}</p>${actions(
           button('Mulai transkripsi','transcribe','wave','primary',!s.canEdit),
           button('Tulis transkrip sendiri','manual-audio','edit','',!s.canEdit))}`),'r-equal');
 }
@@ -382,16 +382,22 @@ function audioProcessing(s) {
 function audioResult(s) {
   const entry = s.audioCurrent;
   const index = s.audioIndex;
+  const missingCodes = ['Unit','EXC'].filter(field => !entry.fields[field]);
+  const verified = matchesAudioReference(entry.fields,entry.reference);
+  const label = entry.saved ? 'Tersimpan' : verified ? 'Contoh terverifikasi' : 'Perlu review';
+  const detail = verified ? 'Field cocok dengan naskah rekaman contoh DH. Record dikecualikan dari ekspor produksi.' :
+    missingCodes.length ? missingCodes.join(' dan ') + ' belum terbaca lengkap. Dengarkan bagian yang menyebutkan kode, lalu isi field yang perlu dikoreksi.' :
+    'Periksa field, lalu simpan hasil audio ke antrean review.';
   return heading('Import Audio · Hasil transkripsi',s.audioFiles.length + ' file · ' + (index + 1) + ' dari ' + s.audioFiles.length,
     actions(back('Kembali ke upload','audio'),go('File History','history','history'))) + audioSteps(2) +
     pair(card('Rekaman & transkrip',`<div class="r-context"><strong>${esc(entry.file?.name || 'Transkrip manual')}</strong>
-      ${badge(entry.demo ? 'Data simulasi' : entry.saved ? 'Tersimpan' : 'Perlu review', entry.saved ? 'valid' : 'warning')}</div>
+      ${badge(label, entry.saved || verified ? 'valid' : 'warning')}</div>
       ${entry.error ? notice('Transkripsi gagal',entry.error) : ''}
       ${entry.url ? player(entry.url,entry.demo) : ''}
       <label class="r-field">Teks transkripsi<textarea name="transcript" rows="5" maxlength="10000" ${readonly(!entry.saved && s.canEdit)}>${esc(entry.text)}</textarea></label>
       ${actions(button('Ekstrak field','extract','wave','',entry.saved || !s.canEdit))}`),
     card('Review hasil ekstraksi',fields(entry.fields,!entry.saved && s.canEdit) +
-      `<p class="r-caption">Hasil audio masuk ke antrean review sebelum bisa diekspor.</p>
+      `<p class="r-caption">${detail}</p>
       ${actions(button('Simpan hasil audio','save-audio','save','primary',entry.saved || !s.canEdit),
         entry.recordId ? button('Review hasil','record:' + entry.recordId,'edit') : '',
         button('File sebelumnya','audio-prev','left','',index <= 0),

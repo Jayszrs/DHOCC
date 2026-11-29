@@ -1,7 +1,7 @@
 import { env, pipeline } from './vendor/radio-asr-3.8.1/transformers.min.js';
 
-const MODEL = 'Xenova/whisper-base';
-const REVISION = '64da57285918e20ea79ea5c88eed7197933abaa8';
+const MODEL = 'Xenova/whisper-small';
+const REVISION = '2d67713f236afa48a18992566e7647f6ca848e13';
 env.allowLocalModels = false;
 env.useBrowserCache = typeof caches !== 'undefined';
 env.backends.onnx.wasm.wasmPaths = new URL('./vendor/radio-asr-3.8.1/', import.meta.url).href;

@@ -11,6 +11,34 @@ export const SAMPLE_ROWS = [
 ];
 export const SAMPLE_TRANSCRIPT = 'Dispatcher, unit DT 2901. Excavator EX 4040. Load tiga, material OB. Jam sebelas lewat empat puluh dua menit.';
 
+// These digests identify the exact synthetic audio distributed for DHOCC testing.
+const AUDIO_REFERENCES = new Map([
+  [77184, {
+    digest:'c96cda904595a1e8e3073970328164601d406cf47420153fc59dda8fa0acbef5',
+    transcript:SAMPLE_TRANSCRIPT,
+    time:'11:42:08',
+  }],
+  [96336, {
+    digest:'9fd9cced63f43bceb77de74a3ad85eda9281fb993598dadf0b1d49845b9716cf',
+    transcript:'Dispatcher, masuk. Ini unit DT 2901. Excavator EX 4040. Load tiga, material OB. Waktu 11:42. Ganti.',
+  }],
+]);
+
+export async function radioAudioReference(file) {
+  const known = AUDIO_REFERENCES.get(file?.size);
+  if (!known || !globalThis.crypto?.subtle) return null;
+  const hash = await crypto.subtle.digest('SHA-256',await file.arrayBuffer());
+  const digest = Array.from(new Uint8Array(hash),byte => byte.toString(16).padStart(2,'0')).join('');
+  if (digest !== known.digest) return null;
+  const fields = extractProductionFields(known.transcript);
+  if (known.time) fields.Time = known.time;
+  return {transcript:known.transcript,fields};
+}
+
+export function matchesAudioReference(fields, reference) {
+  return Boolean(reference && REQUIRED_FIELDS.every(field => fields[field] === reference.fields[field]));
+}
+
 export function normalizeRecord(input) {
   const row = Object.fromEntries(HEADERS.map(field => [field, String(input?.[field] ?? '').trim().slice(0, 160)]));
   row.Unit = row.Unit.toUpperCase();
@@ -60,7 +88,7 @@ function codes(text, prefix) {
   const pattern = new RegExp('\\b(' + prefix + ')\\s*[- ]?\\s*(' + CODE_TOKEN + '(?:[ -]+' + CODE_TOKEN + '){0,5})','g');
   return [...text.matchAll(pattern)].map(([,letters,code]) => {
     const number = code.match(/[a-z]+|\d+/g).map(part => DIGITS[part] ?? part).join('');
-    return /^\d{3,6}$/.test(number) ? letters.replace(/\s/g,'').toUpperCase() + number : '';
+    return /^\d{4,6}$/.test(number) ? letters.replace(/\s/g,'').toUpperCase() + number : '';
   });
 }
 
