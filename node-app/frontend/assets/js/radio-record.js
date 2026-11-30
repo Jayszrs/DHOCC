@@ -74,21 +74,21 @@ export function recordKey(record) {
 
 const DIGITS = { nol:'0', satu:'1', dua:'2', tiga:'3', empat:'4', lima:'5', enam:'6', tujuh:'7', delapan:'8', sembilan:'9' };
 const DIGIT_WORD = Object.keys(DIGITS).join('|');
-const CODE_TOKEN = '(?:\\d{1,6}|' + DIGIT_WORD + ')\\b';
+const PRODUCTION_FIELDS = REQUIRED_FIELDS.filter(field => field !== 'Time');
+const CODE_TOKEN = '(?:\\d{1,6}|kosong|' + DIGIT_WORD + ')\\b';
 const LOAD_TOKEN = '\\d{1,6}|sepuluh|sebelas|(?:' + DIGIT_WORD + ')(?:\\s+(?:belas|puluh(?:\\s+(?:' + DIGIT_WORD + '))?))?';
 const SPOKEN_TIME = new RegExp('\\b(?:jam|pukul|waktu)\\s+(' + LOAD_TOKEN + ')(?:\\s*[.\\-]\\s*|\\s+(?:lewat\\s+)?)(' +
   LOAD_TOKEN + ')\\b','g');
 
-function unique(values) {
-  const candidates = [...new Set(values.filter(Boolean))];
-  return candidates.length === 1 ? candidates[0] : '';
-}
+const distinct = values => [...new Set(values.filter(Boolean))];
+const unique = values => values.length === 1 ? values[0] : '';
 
-function codes(text, prefix) {
-  const pattern = new RegExp('\\b(' + prefix + ')\\s*[- ]?\\s*(' + CODE_TOKEN + '(?:[ -]+' + CODE_TOKEN + '){0,5})','g');
+function codes(text, prefix, canonical) {
+  const pattern = new RegExp('\\b(' + prefix + ')[ .:-]*(' + CODE_TOKEN + '(?:[ -]+' + CODE_TOKEN + '){0,5})','g');
   return [...text.matchAll(pattern)].map(([,letters,code]) => {
-    const number = code.match(/[a-z]+|\d+/g).map(part => DIGITS[part] ?? part).join('');
-    return /^\d{4,6}$/.test(number) ? letters.replace(/\s/g,'').toUpperCase() + number : '';
+    const number = code.match(/[a-z]+|\d+/g).map(part => part === 'kosong' ? '0' : DIGITS[part] ?? part).join('');
+    const suffix = canonical === 'EX' && letters.endsWith('c') ? 'C' : '';
+    return /^\d{4,6}$/.test(number) ? canonical + suffix + number : '';
   });
 }
 
@@ -108,26 +108,55 @@ function recognizedTime(text) {
     if (hour > 23 || minute > 59) return '';
     return String(hour).padStart(2,'0') + ':' + String(minute).padStart(2,'0');
   });
-  return unique([...explicit].map(([time]) => time).concat(spoken));
+  return unique(distinct([...explicit].map(([time]) => time).concat(spoken)));
 }
 
-export function extractProductionFields(transcript, fallbackTime = '') {
-  const text = String(transcript).toLowerCase();
-  const units = codes(text,'d\\s*t');
-  const excavators = codes(text,'e\\s*x(?:\\s*c)?');
-  const loads = [...text.matchAll(new RegExp('\\b(?:load|ritase)\\s+(?:(?:ke|nomor|sebanyak)\\s+)?(' + LOAD_TOKEN + ')\\b','g'))]
+function productionCandidates(text) {
+  const units = codes(text,'d[ .]*t|de +te','DT');
+  const excavators = codes(text,'e[ .]*x(?:[ .]*c)?|eks','EX');
+  const loads = [...text.matchAll(new RegExp('\\b(?:load|ritase)(?:\\s+|\\s*[:=]\\s*)(?:(?:ke|nomor|sebanyak)[ -]+)?(' + LOAD_TOKEN + ')\\b(?![.,]\\d)','g'))]
     .map(([,phrase]) => loadNumber(phrase));
-  const materials = [...text.matchAll(/\b(o\s*b|overburden|coal|batubara|batu bara)\b/g)]
-    .map(([,material]) => /^(?:o\s*b|overburden)$/.test(material) ? 'OB' : 'COAL');
-  const time = recognizedTime(text);
+  const materials = [...text.matchAll(/\b(o[ .-]*b|o +be|overburden|coal|batubara|batu bara)\b/g)]
+    .map(([,material]) => material.startsWith('o') ? 'OB' : 'COAL');
   return {
-    Unit:unique(units), EXC:unique(excavators), Load:unique(loads),
-    Material:unique(materials), Time:time || fallbackTime,
+    Unit:distinct(units), EXC:distinct(excavators), Load:distinct(loads), Material:distinct(materials),
   };
 }
 
-export function liveProductionRecord(transcript, confidence, receivedTime) {
-  const fields = extractProductionFields(transcript, receivedTime);
-  if (!['Unit','EXC','Load','Material'].some(field => fields[field])) return null;
-  return normalizeRecord({...fields,Valid:confidence >= 0.85 ? 'Valid' : 'Noise'});
+function normalizeTranscript(transcript) {
+  return String(transcript).normalize('NFKC').toLowerCase().replace(/\s+/g, ' ');
+}
+
+export function extractProductionFields(transcript, fallbackTime = '') {
+  const text = normalizeTranscript(transcript);
+  const candidates = productionCandidates(text);
+  return {
+    ...Object.fromEntries(PRODUCTION_FIELDS.map(field => [field,unique(candidates[field])])),
+    Time:recognizedTime(text) || fallbackTime,
+  };
+}
+
+export function liveProductionRecord(transcript, confidence, receivedTime, alternatives = []) {
+  const text = normalizeTranscript(transcript);
+  const primary = productionCandidates(text);
+  const secondary = alternatives.map(alternative => productionCandidates(normalizeTranscript(alternative)));
+  const conflicts = PRODUCTION_FIELDS.some(field => distinct([
+    ...primary[field], ...secondary.flatMap(candidate => candidate[field]),
+  ]).length > 1);
+  const fields = {Time:recognizedTime(text) || receivedTime};
+  let supplemented = false;
+
+  for (const field of PRODUCTION_FIELDS) {
+    fields[field] = unique(primary[field]);
+    if (conflicts || fields[field]) continue;
+    const alternative = unique(distinct(secondary.flatMap(candidate => candidate[field])));
+    if (alternative) {
+      fields[field] = alternative;
+      supplemented = true;
+    }
+  }
+
+  if (!PRODUCTION_FIELDS.some(field => fields[field])) return null;
+  const valid = confidence >= 0.85 && !supplemented && !conflicts;
+  return normalizeRecord({...fields,Valid:valid ? 'Valid' : 'Noise'});
 }

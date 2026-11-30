@@ -5,7 +5,7 @@
 ]; %>
 <section class="radio-workspace" id="radio-workspace" aria-label="Radio Operations"
   data-csrf="<%= csrf %>" data-edit="<%= canEditData %>" data-provider="<%= radioConfigured %>"
-  data-user="<%= user.name %>" data-upload-limit="<%= radioUploadLimit %>" data-sample="<%= asset('audio/radio-sample-id.mp3') %>">
+  data-user="<%= user.name %>" data-user-id="<%= user.id %>" data-upload-limit="<%= radioUploadLimit %>" data-sample="<%= asset('audio/radio-sample-id.mp3') %>">
   <header class="radio-mobile-header">
     <button type="button" class="r-button soft" data-drawer="open" aria-label="Buka menu radio" aria-controls="radio-nav" aria-expanded="false" data-icon="menu"></button>
     <span class="r-brand"><img src="<%= asset('radio-logo.svg') %>" alt="DH" width="96" height="38"><small>Radio</small></span>

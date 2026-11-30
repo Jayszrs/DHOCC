@@ -2,6 +2,7 @@ import { HEADERS, REQUIRED_FIELDS, SAMPLE_ROWS, extractProductionFields, importT
 import { esc, icon, liveResults, screens, topLevel } from './radio-view.js';
 import { createLiveMonitor } from './radio-monitor.js';
 import { createLiveSpeech } from './radio-speech.js';
+import { createRadioVocabulary } from './radio-vocabulary.js';
 import { createFileTranscriber } from './radio-file-stt.js';
 
 const root = document.querySelector('#radio-workspace');
@@ -58,7 +59,9 @@ const s = {
   sourceDraft:newSource(), settings:newSettings(), export:newExport(), savedExport:newExport(),
   history:[], historyFilter:'', audit:[], auditFilter:{ date:'', kind:'', user:'' },
 };
+const vocabulary = createRadioVocabulary(root.dataset.userId);
 const speech = createLiveSpeech({
+  getHints: () => vocabulary.hints(s.live.site || 'Site A',s.settings.language),
   onState(state) {
     s.liveSpeech = state;
     renderLiveSpeech();
@@ -141,12 +144,13 @@ function renderLiveSpeech() {
     const result = $('[data-speech-result]');
     result.textContent = s.latestSpeech.label;
     result.className = 'r-badge ' + s.latestSpeech.tone;
+    $('[data-speech-review]').hidden = !s.latestSpeech.review;
   }
 }
 
-function saveLiveTransmission({text,confidence,receivedAt}) {
+function saveLiveTransmission({text,alternatives,confidence,receivedAt}) {
   const time = clock.format(receivedAt).replaceAll('.',':');
-  const fields = liveProductionRecord(text,confidence,time);
+  const fields = liveProductionRecord(text,confidence,time,alternatives);
   if (!fields) {
     s.latestSpeech = {text,label:'Ucapan tanpa field produksi',tone:''};
     renderLiveSpeech();
@@ -155,14 +159,15 @@ function saveLiveTransmission({text,confidence,receivedAt}) {
   const row = {
     ...fields, date:day.format(receivedAt), site:s.live.site || 'Site A',
     shift:s.live.shift || '1', channel:s.live.channel || 'Receiver lokal',
-    transcript:text, source:'Live Radio', demo:false,
+    transcript:text, source:'Live Radio', speechLanguage:s.settings.language, demo:false,
   };
   if (s.rows.some(other => !other.demo && recordKey(other) === recordKey(row))) return;
-  s.rows.unshift({...row,id:++serial});
+  row.id = ++serial;
+  s.rows.unshift(row);
   audit('Live Radio',(row.Unit || 'Unit belum terdeteksi') + ' · ' + row.Valid,'Sistem');
   const valid = row.Valid === 'Valid';
   if (valid) queueAutoExport();
-  s.latestSpeech = {text,label:valid ? 'Masuk Production Data' : 'Masuk Validation Queue',tone:valid ? 'valid' : 'warning'};
+  s.latestSpeech = {text,label:valid ? 'Masuk Production Data' : 'Masuk Validation Queue',tone:valid ? 'valid' : 'warning',review:valid ? null : row.id};
   renderLiveSpeech();
   const results = $('[data-live-results]');
   if (results && !results.contains(document.activeElement)) {
@@ -502,6 +507,13 @@ function saveRecord(status) {
   }
   const save = () => {
     Object.assign(row,result);
+    if (status === 'Valid' && !row.demo && row.source === 'Live Radio') {
+      vocabulary.remember(row.site,row.speechLanguage,row);
+    }
+    if (s.latestSpeech?.review === row.id && status !== 'Incomplete') {
+      s.latestSpeech = {text:row.transcript, label:status === 'Valid' ? 'Masuk Production Data' : 'Ditandai invalid',
+        tone:status === 'Valid' ? 'valid' : 'warning'};
+    }
     audit('Validasi',row.Unit + ' · ' + row.Valid + (row.demo ? ' · Contoh' : ''));
     if (!row.demo) queueAutoExport();
     if (status === 'Valid') {
@@ -692,6 +704,7 @@ async function act(command, button) {
   if (!s.canEdit && !viewOnly.has(action)) return;
   switch (action) {
     case 'speech-install': return speech.install();
+    case 'speech-review': return openRecord(s.latestSpeech?.review);
     case 'go': return navigate(argument);
     case 'browse': return document.getElementById(argument).click();
     case 'record': return openRecord(argument);

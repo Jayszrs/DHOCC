@@ -236,6 +236,7 @@ function liveInput(s) {
       <div data-speech-latest hidden>
         <p class="r-live-speech-text" data-speech-final></p>
         <div class="r-actions"><span class="r-badge" data-speech-result role="status"></span>
+          <span data-speech-review hidden>${button('Koreksi hasil','speech-review','edit')}</span>
           ${go('Production Data','data','table')}${go('Validation Queue','review','check')}</div>
       </div>
     </div>` : ''}
@@ -285,6 +286,7 @@ function reviewRecord(s) {
     actions(back('Kembali', BACK[s.recordBack] || 'review'))) +
     pair(transmission(s,row,{review:true}), card('Koreksi data produksi',fields(row,s.canEdit) +
       `<p class="r-caption">Isi Time dengan format HH:MM atau HH:MM:SS.</p>
+      ${s.canEdit && row.source === 'Live Radio' ? '<p class="r-caption">Periksa kode Unit dan EXC sebelum menyimpan. Kode yang divalidasi menjadi petunjuk untuk transkripsi berikutnya di browser ini.</p>' : ''}
       ${actions(button('Simpan & validasi','validate','save','primary',!s.canEdit),
         button('Tandai invalid','invalidate','close','danger',!s.canEdit),
         button('Data kurang','mark-incomplete','alert','',!s.canEdit))}`),'r-live-pair');

@@ -6,7 +6,7 @@ const ERRORS = {
   'service-not-allowed':'Pengenalan suara di perangkat diblokir oleh browser atau kebijakan perangkat.',
 };
 
-export function createLiveSpeech({ onState, onTransmission }) {
+export function createLiveSpeech({ onState, onTransmission, getHints }) {
   const Recognition = window.SpeechRecognition ?? window.webkitSpeechRecognition;
   let generation = 0;
   let engine;
@@ -16,6 +16,7 @@ export function createLiveSpeech({ onState, onTransmission }) {
   let beganAt;
   let pendingInstall;
   let state = IDLE;
+  let useHints = true;
 
   function publish(next) {
     state = {...state,...next};
@@ -24,15 +25,25 @@ export function createLiveSpeech({ onState, onTransmission }) {
 
   function flush() {
     clearTimeout(finalizeTimer);
-    if (!pending.length) return;
+    const receivedAt = beganAt ?? new Date();
+    beganAt = undefined;
+    if (!pending.length) {
+      if (state.interim) publish({interim:''});
+      return;
+    }
     const segments = pending;
     pending = [];
+    const primary = segments.map(segment => segment.text);
+    const alternatives = segments.flatMap((segment, index) => segment.alternatives.map(text => {
+      const candidate = primary.slice();
+      candidate[index] = text;
+      return candidate.join(' ');
+    }));
     onTransmission({
-      text:segments.map(segment => segment.text).join(' '),
+      text:primary.join(' '), alternatives,
       confidence:Math.min(...segments.map(segment => segment.confidence)),
-      receivedAt:beganAt ?? new Date(),
+      receivedAt,
     });
-    beganAt = undefined;
     publish({interim:''});
   }
 
@@ -63,9 +74,20 @@ export function createLiveSpeech({ onState, onTransmission }) {
       if ('quality' in session) session.quality = quality;
       session.continuous = true;
       session.interimResults = true;
+      session.maxAlternatives = 3;
     } catch {
       fail('Browser ini belum bisa mengenali suara dari input receiver.');
       return;
+    }
+    let biased = false;
+    if (useHints && 'phrases' in session && typeof window.SpeechRecognitionPhrase === 'function') {
+      try {
+        const hints = getHints();
+        session.phrases = hints.map(([phrase, boost]) => new window.SpeechRecognitionPhrase(phrase, boost));
+        biased = hints.length > 0;
+      } catch {
+        useHints = false;
+      }
     }
     engine = session;
     let retry = true;
@@ -102,7 +124,9 @@ export function createLiveSpeech({ onState, onTransmission }) {
         if (i <= finalIndex) continue;
         finalIndex = i;
         beganAt ??= new Date();
-        pending.push({text,confidence:Number(result[0].confidence) || 0});
+        const alternatives = Array.from(result).slice(1, 3)
+          .map(candidate => candidate.transcript?.trim()).filter(candidate => candidate && candidate !== text);
+        pending.push({text, alternatives, confidence:Number(result[0].confidence) || 0});
       }
       const interim = [...pending.map(segment => segment.text), ...temporary].join(' ');
       publish({interim});
@@ -111,6 +135,10 @@ export function createLiveSpeech({ onState, onTransmission }) {
     };
     session.onerror = event => {
       if (!current() || event.error === 'no-speech') return;
+      if (event.error === 'phrases-not-supported' && biased) {
+        useHints = false;
+        return;
+      }
       retry = false;
       flush();
       fail(ERRORS[event.error] || 'Pengenalan suara gagal. Hentikan audio lalu mulai lagi.');
@@ -152,6 +180,7 @@ export function createLiveSpeech({ onState, onTransmission }) {
 
   async function start(track, language) {
     stop();
+    useHints = true;
     if (!track || !Recognition?.available || !Recognition.install ||
         !('processLocally' in Recognition.prototype)) {
       fail('Gunakan Chrome desktop terbaru dengan pengenalan suara di perangkat.');
