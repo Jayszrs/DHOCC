@@ -150,7 +150,8 @@ function renderLiveSpeech() {
 
 function saveLiveTransmission({text,alternatives,confidence,receivedAt}) {
   const time = clock.format(receivedAt).replaceAll('.',':');
-  const fields = liveProductionRecord(text,confidence,time,alternatives);
+  const clipped=monitor.hasRecentClipping();
+  const fields = liveProductionRecord(text,clipped?0:confidence,time,alternatives);
   if (!fields) {
     s.latestSpeech = {text,label:'Ucapan tanpa field produksi',tone:''};
     renderLiveSpeech();
@@ -167,7 +168,7 @@ function saveLiveTransmission({text,alternatives,confidence,receivedAt}) {
   audit('Live Radio',(row.Unit || 'Unit belum terdeteksi') + ' · ' + row.Valid,'Sistem');
   const valid = row.Valid === 'Valid';
   if (valid) queueAutoExport();
-  s.latestSpeech = {text,label:valid ? 'Masuk Production Data' : 'Masuk Validation Queue',tone:valid ? 'valid' : 'warning',review:valid ? null : row.id};
+  s.latestSpeech = {text,label:valid ? 'Masuk Production Data' : clipped ? 'Clipping terdeteksi · perlu review' : 'Masuk Validation Queue',tone:valid ? 'valid' : 'warning',review:valid ? null : row.id};
   renderLiveSpeech();
   const results = $('[data-live-results]');
   if (results && !results.contains(document.activeElement)) {

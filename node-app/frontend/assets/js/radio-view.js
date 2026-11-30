@@ -227,6 +227,16 @@ function liveInput(s) {
         <button type="button" class="r-button" data-monitor-sound hidden>${icon('volume')}<span>Bisukan</span></button>
       </div>
     </div>
+    <div class="r-noise-panel">
+      <div class="r-live-speech-heading"><strong>Anti-noise radio</strong><span class="r-badge">Built-in</span></div>
+      <label class="r-field">Profil audio<select data-noise-preset>
+        <option value="mic">HT dekat mikrofon (disarankan)</option>
+        <option value="strong">Lingkungan ramai</option><option value="line">Kabel / USB line-in</option><option value="raw">Raw / pembanding</option>
+      </select></label>
+      <div class="r-noise-meter-row"><label for="r-noise-meter">Level input</label><meter id="r-noise-meter" data-noise-meter min="0" max="60" low="12" high="48" optimum="36" value="0"></meter><span data-noise-level>— dBFS</span></div>
+      <p data-noise-status role="status" class="r-noise-status"></p>
+      <p class="r-noise-hint">Monitor mulai dibisukan untuk mencegah feedback. Gunakan headset jika ingin memutar suara. Hentikan audio untuk mengganti profil.</p>
+    </div>
     <p class="r-live-input-message" data-monitor-message role="status"></p>
     ${s.canEdit ? `<div class="r-live-speech">
       <div class="r-live-speech-heading"><strong>Input produksi otomatis</strong><span class="r-badge" data-speech-status>Siap</span></div>

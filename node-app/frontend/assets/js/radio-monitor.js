@@ -1,3 +1,4 @@
+import {presets,captureOptions,buildGraph} from './radio-noise.js';
 const messages = {
   idle:'Gunakan headset saat memantau audio untuk menghindari umpan balik dari speaker.',
   requesting:'Izinkan akses input audio di browser.',
@@ -34,6 +35,7 @@ export function createLiveMonitor(root, { icon, pauseRecordings, onInputStart, o
   let generation = 0;
   let deviceRequest = 0;
   let lastSelect;
+  let mode='mic',context,graph,meterState,filterStatus='',lastClip=0;
 
   function update() {
     const current = panel();
@@ -57,6 +59,10 @@ export function createLiveMonitor(root, { icon, pauseRecordings, onInputStart, o
       lastSelect = device;
     }
     device.disabled = !supported || requesting || active;
+    const preset=current.querySelector('[data-noise-preset]');
+    preset.value=mode; preset.disabled=!supported||requesting||active;
+    current.querySelector('[data-noise-status]').textContent=filterStatus||'Pilih profil sebelum mulai.';
+    updateMeter();
     toggle.disabled = !supported;
     toggle.classList.toggle('primary', !requesting && !active);
     toggle.classList.toggle('danger', requesting || active);
@@ -76,6 +82,13 @@ export function createLiveMonitor(root, { icon, pauseRecordings, onInputStart, o
     if (message.textContent !== nextMessage) message.textContent = nextMessage;
   }
 
+  function updateMeter(){
+    const current=panel();if(!current)return;
+    current.querySelector('[data-noise-meter]').value=meterState?Math.max(0,Math.min(60,meterState.db+60)):0;
+    const label=current.querySelector('[data-noise-level]');
+    label.textContent=meterState?Math.round(meterState.db)+' dBFS'+(meterState.clipped?' · clipping!':''):'— dBFS';
+    label.classList.toggle('r-noise-clip',!!meterState?.clipped);
+  }
   async function refreshDevices() {
     if (!supported || !media.enumerateDevices) return;
     const request = ++deviceRequest;
@@ -99,6 +112,9 @@ export function createLiveMonitor(root, { icon, pauseRecordings, onInputStart, o
     output.pause();
     output.srcObject = null;
     output.muted = false;
+    graph?.close();graph=undefined;
+    if(context&&context.state!=='closed')void context.close().catch(()=>{});
+    context=undefined;meterState=undefined;filterStatus='';lastClip=0;
     release(stream);
     stream = undefined;
     phase = nextPhase;
@@ -127,8 +143,12 @@ export function createLiveMonitor(root, { icon, pauseRecordings, onInputStart, o
     phase = 'requesting';
     detail = '';
     update();
-    const audio = { echoCancellation:false, noiseSuppression:false, autoGainControl:false };
-    if (selected) audio.deviceId = { exact:selected };
+    const audio=captureOptions(mode,selected);
+    let ctx;
+    try{
+      const AudioContextClass=window.AudioContext||window.webkitAudioContext;
+      if(AudioContextClass){ctx=new AudioContextClass();context=ctx;void ctx.resume().catch(()=>{});}
+    }catch{ctx=undefined;}
     let captured;
     try {
       captured = await media.getUserMedia({ audio, video:false });
@@ -153,8 +173,20 @@ export function createLiveMonitor(root, { icon, pauseRecordings, onInputStart, o
       });
     }
     pauseRecordings();
-    output.srcObject = captured;
-    onInputStart(captured.getAudioTracks()[0]);
+    const track=captured.getAudioTracks()[0];
+    const browserNoise=track.getSettings?.().noiseSuppression===true;
+    if(ctx?.state==='running'){
+      try{graph=buildGraph(ctx,captured,mode,value=>{
+        meterState=value;if(value.clipped)lastClip=Date.now();updateMeter();
+      });}catch{/* Browser capture remains available. */}
+    }
+    const processed=graph?.stream||captured;
+    filterStatus=mode==='raw'?'Raw · tanpa filter aplikasi':
+      [browserNoise?'Noise suppression browser aktif':'Noise suppression browser tidak terkonfirmasi / nonaktif',
+        graph?'Filter frekuensi + kompresor aktif':'Filter Web Audio tidak aktif'].join(' · ');
+    output.muted=true;
+    output.srcObject=processed;
+    onInputStart(processed.getAudioTracks()[0]);
     void refreshDevices();
     await play(request);
   }
@@ -178,6 +210,7 @@ export function createLiveMonitor(root, { icon, pauseRecordings, onInputStart, o
   });
   root.addEventListener('change', event => {
     if (event.target.matches('[data-monitor-device]')) selected = event.target.value;
+    if(event.target.matches('[data-noise-preset]')&&!stream&&Object.hasOwn(presets,event.target.value)){mode=event.target.value;update();}
   });
   media?.addEventListener('devicechange', () => {
     if (panel()) void refreshDevices();
@@ -190,5 +223,6 @@ export function createLiveMonitor(root, { icon, pauseRecordings, onInputStart, o
       void refreshDevices();
     },
     stop,
+    hasRecentClipping:()=>Boolean(lastClip&&Date.now()-lastClip<15000),
   };
 }
