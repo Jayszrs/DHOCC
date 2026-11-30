@@ -4,6 +4,7 @@ import { createLiveMonitor } from './radio-monitor.js';
 import { createLiveSpeech } from './radio-speech.js';
 import { createRadioVocabulary } from './radio-vocabulary.js';
 import { createFileTranscriber } from './radio-file-stt.js';
+import {createHourlyRecorder,nextHour} from './radio-hourly.js';
 
 const root = document.querySelector('#radio-workspace');
 const content = root.querySelector('#radio-content');
@@ -12,8 +13,17 @@ const nav = root.querySelector('#radio-nav');
 const monitor = createLiveMonitor(root, {
   icon,
   pauseRecordings: () => content.querySelectorAll('[data-playback] audio').forEach(audio => audio.pause()),
-  onInputStart: track => { if (s.canEdit) void speech.start(track,s.settings.language); },
-  onInputStop: () => { if (s.canEdit) speech.stop(); },
+  onInputStart: (track,mode) => {
+    if(!s.canEdit)return;
+    if(mode==='hourly'){
+      try{
+        hourly.start(track,{site:s.live.site||'Site A',shift:s.live.shift||'1',channel:s.live.channel||'Receiver lokal',language:s.settings.language});
+        s.liveSpeech={tone:'warning',label:'Merekam per jam',message:'Audio dikumpulkan dahulu. Transkripsi dimulai saat pergantian jam.',interim:'',offerInstall:false};
+        renderLiveSpeech();
+      }catch(error){hourlyMessage=error.message;renderHourly();}
+    }else void speech.start(track,s.settings.language);
+  },
+  onInputStop: () => { if (s.canEdit){hourly.stop();speech.stop();} },
 });
 const mobileMenu = root.querySelector('[data-drawer="open"]');
 const mobileLayout = matchMedia('(max-width: 760px)');
@@ -23,8 +33,8 @@ const dateNow = () => day.format(new Date());
 const timeNow = () => clock.format(new Date()).replaceAll('.', ':');
 const newFilters = () => ({ date:'', site:'', shift:'', status:'', material:'', search:'' });
 const newMetadata = () => ({ date:dateNow(), site:'Site A', shift:'1', channel:'CH 01 / Hauling' });
-const newSettings = () => ({ format:'xlsx', language:'id', auto:false });
-const newExport = () => ({ date:'', site:'', shift:'', format:'xlsx', auto:false });
+const newSettings = () => ({ format:'xlsx', language:'id', auto:true });
+const newExport = () => ({ date:'', site:'', shift:'', format:'xlsx', auto:true });
 const newSource = () => ({ name:'', type:'DMR / Motorola', method:'Recording server', endpoint:'', channel:'' });
 const aliases = {
   Unit:['unit','unitid','kodealat','truck'], EXC:['exc','excid','excavator'], Load:['load','loadcount','ritase'],
@@ -68,6 +78,63 @@ const speech = createLiveSpeech({
   },
   onTransmission: saveLiveTransmission,
 });
+let hourlyMessage='Pilih mode dan mulai dengarkan radio.';
+let hourlyState=null, batchQueue=Promise.resolve(), batchPending=0;
+const hourly=new createHourlyRecorder({
+  onState(state){hourlyState=state;renderHourly();},
+  onBatch(batch){
+    // Keep recordings in session history before starting inference.
+    const entries=batch.clips.map((clip,index)=>{
+      const stamp=new Date(clip.startedAt).toISOString().replace(/[:.]/g,'-');
+      return addHistory('Radio Batch','radio_'+stamp+'_'+(index+1)+'.'+clip.extension,{status:'Antrean',blob:clip.blob,clip});
+    });
+    batchPending+=entries.length;
+    hourlyMessage=entries.length+' klip masuk antrean transkripsi'+(batch.partial?' (parsial)':' per jam')+'.';
+    renderHourly();
+    batchQueue=batchQueue.then(()=>processHourly(batch,entries)).catch(error=>{hourlyMessage=error.message;renderHourly();});
+  },
+  onError(message){hourlyMessage=message;renderHourly();},
+});
+function renderHourly(){
+  const el=$('[data-hourly-status]');if(!el)return;
+  const recording=hourlyState?.active?'Merekam · '+hourlyState.clips+' klip · batch berikutnya '+clock.format(new Date(hourlyState.deadline))+' WIB. ':'';
+  el.textContent=recording+(batchPending?batchPending+' klip menunggu/diproses. ':'')+hourlyMessage;
+}
+async function processHourly(batch,entries){
+  const controller=new AbortController();
+  const local=createFileTranscriber(controller.signal,update=>{
+    hourlyMessage=update.type==='download'?'Menyiapkan model Whisper di browser · '+update.progress+'%':'Mengenali suara batch per jam…';renderHourly();
+  });
+  try{
+    for(const entry of entries){
+      const clip=entry.clip;
+      try{
+        entry.status='Diproses';
+        const text=await local.transcribe(new File([clip.blob],entry.name,{type:clip.blob.type}),batch.meta.language);
+        entry.transcript=text;
+        // A clip can contain several reports. Existing parser detects conflicts;
+        // never auto-validate a batch result without reliable confidence.
+        const receivedAt=new Date(clip.startedAt);
+        const fields=liveProductionRecord(text,0,clock.format(receivedAt).replaceAll('.',':'),[]);
+        if(fields){
+          const row={...fields,date:day.format(receivedAt),site:batch.meta.site,shift:batch.meta.shift,channel:batch.meta.channel,transcript:text,source:'Live Radio · Batch',speechLanguage:batch.meta.language,demo:false};
+          if(!s.rows.some(other=>!other.demo&&recordKey(other)===recordKey(row))){
+            row.id=++serial;
+            s.audioRefs.set(row.id,URL.createObjectURL(clip.blob));
+            s.rows.unshift(row);entry.recordId=row.id;
+            audit('Live Radio','Batch '+(row.Unit||'Unit belum terdeteksi')+' · '+row.Valid,'Sistem');
+          }
+        }
+        entry.status='Selesai';
+      }catch(error){entry.status='Gagal';entry.error=error.message;}
+      finally{batchPending--;renderHourly();}
+      if(s.page==='history'||s.page==='data'||s.page==='review')render();
+    }
+  }finally{local.close();}
+  hourlyMessage='Batch selesai. Periksa Validation Queue; rekaman asli hasil capture dapat diunduh dari File History.';
+  renderHourly();
+  if(s.page==='live'){const results=$('[data-live-results]');if(results&&!results.contains(document.activeElement)){results.innerHTML=liveResults(s);bindPlayers(results);}}
+}
 s.filteredRows = () => s.rows.filter(row => {
   const filter = s.filters;
   const queue = s.page === 'review';
@@ -111,6 +178,7 @@ function render() {
   if (s.page === 'live') {
     monitor.show();
     renderLiveSpeech();
+    renderHourly();
   }
   bindPlayers(content);
 }
@@ -580,14 +648,25 @@ function downloadFile(entry) {
   setTimeout(() => URL.revokeObjectURL(url),30000);
 }
 function exportBatch(scope, format, { automatic = false, rows = s.exportRows(scope) } = {}) {
-  const entry = addHistory('Export',s.exportName(scope,format),{
+  const name=s.exportName(scope,format);
+  const stamp=timeNow().slice(0,5).replace(':','');
+  const entry = addHistory('Export',automatic?name.replace('.'+format,'_'+stamp+'.'+format):name,{
     format,rows:rows.map(row => Object.fromEntries(HEADERS.map(field => [field,row[field]]))),
     status:'Diproses',auto:automatic,
   });
   return generateExport(entry,{ download:!automatic });
 }
 let lastAutomaticSignature = '';
-function queueAutoExport() {
+let exportTimer,exportDirty=false;
+function scheduleHourlyExport(){
+  clearTimeout(exportTimer);
+  exportTimer=setTimeout(()=>{
+    if(exportDirty&&s.settings.auto){exportDirty=false;runHourlyExport();}
+    scheduleHourlyExport();
+  },Math.max(50,nextHour(Date.now())-Date.now()));
+}
+function queueAutoExport(){if(s.settings.auto)exportDirty=true;}
+function runHourlyExport() {
   if (!s.settings.auto) return;
   const scope = {...s.savedExport};
   const rows = s.exportRows(scope).map(row => ({...row}));
@@ -602,8 +681,9 @@ function saveExport() {
   s.savedExport = {...s.export};
   s.settings = {...s.settings,format:s.export.format,auto:s.export.auto};
   lastAutomaticSignature = '';
+  if(s.settings.auto)exportDirty=true;
   audit('Pengaturan','Pengaturan export disimpan');
-  popup('success','Pengaturan tersimpan',s.settings.auto ? 'Export otomatis aktif selama halaman Radio Operations terbuka.' : 'Export manual tersedia melalui preview.');
+  popup('success','Pengaturan tersimpan',s.settings.auto ? 'Export otomatis setiap pergantian jam WIB selama halaman Radio Operations terbuka.' : 'Export manual tersedia melalui preview.');
 }
 function openHistory(id) {
   const entry = s.history.find(item => item.id === Number(id));
@@ -613,6 +693,7 @@ function openHistory(id) {
     return go('data-result');
   }
   if (entry.type === 'Import Audio') return openRecord(entry.recordId);
+  if(entry.type==='Radio Batch')return popup('info','Rekaman batch',entry.error||entry.transcript||'Menunggu transkripsi.',[['Unduh audio',()=>downloadFile(entry),'download'],...(entry.recordId?[['Review hasil',()=>openRecord(entry.recordId),'edit']]:[]),['Tutup',null]]);
   if (entry.status === 'Gagal') return popup('confirm','Ulangi export?',entry.error,[['Ulangi export',() =>
     generateExport(entry,{download:true,retry:true}),'refresh'],['Batal',null]]);
   popup('info','Detail export',entry.name + ' · ' + entry.rows.length + ' record · ' + entry.time + ' WIB',
@@ -777,7 +858,7 @@ async function act(command, button) {
     }
     case 'save-settings': return saveSettings();
     case 'test-provider': return testProvider();
-    case 'reset-settings': return popup('confirm','Reset pengaturan?','Bahasa Indonesia dan format Excel akan dipakai kembali. Export otomatis akan dimatikan.',
+    case 'reset-settings': return popup('confirm','Reset pengaturan?','Bahasa Indonesia, format Excel dan export otomatis per jam akan dipakai kembali.',
       [['Reset',() => {
         s.settings = newSettings();
         s.savedExport = newExport();
@@ -885,4 +966,5 @@ document.addEventListener('keydown',event => {
   }
 });
 
+scheduleHourlyExport();
 render();

@@ -149,12 +149,12 @@ function transmission(s, row, { review = false, canReview = true } = {}) {
     ${!review && canReview ? button('Review data','record:' + row.id,'edit','primary') : ''}</div>`);
 }
 function historyList(entries, compact = false) {
-  const text = { 'Import Data':'Lihat hasil data', 'Import Audio':'Lihat hasil audio', Export:'Export detail' };
+  const text = { 'Import Data':'Lihat hasil data', 'Import Audio':'Lihat hasil audio', 'Radio Batch':'Unduh audio', Export:'Export detail' };
   return entries.length ? entries.map(entry => `<div class="r-list-row">
     <div class="r-file-item">${icon(entry.type === 'Import Audio' ? 'wave' : 'file')}<div><strong>${esc(entry.name)}</strong>
       <small>${esc(entry.type)} · ${esc(entry.time)}${entry.demo ? ' · Contoh' : ''}</small></div></div>
     <div class="r-actions">${badge(entry.status, entry.status === 'Selesai' ? 'valid' : entry.status === 'Gagal' ? 'invalid' : '')}
-    ${compact || entry.status === 'Diproses' ? '' : button(entry.status === 'Gagal' ? 'Ulangi export' : text[entry.type], 'history:' + entry.id, entry.status === 'Gagal' ? 'refresh' : 'eye')}</div>
+    ${compact || entry.status === 'Diproses' ? '' : button(entry.type === 'Radio Batch' ? 'Unduh audio' : entry.status === 'Gagal' ? 'Ulangi export' : text[entry.type], 'history:' + entry.id, entry.status === 'Gagal' ? 'refresh' : 'eye')}</div>
   </div>`).join('') : empty('Belum ada file diproses dalam sesi ini.');
 }
 function templateLink() {
@@ -237,6 +237,15 @@ function liveInput(s) {
       <p data-noise-status role="status" class="r-noise-status"></p>
       <p class="r-noise-hint">Monitor mulai dibisukan untuk mencegah feedback. Gunakan headset jika ingin memutar suara. Hentikan audio untuk mengganti profil.</p>
     </div>
+    ${s.canEdit ? `<div class="r-noise-panel r-hourly-panel">
+      <div class="r-live-speech-heading"><strong>Mode pemrosesan radio</strong><span class="r-badge">Per jam</span></div>
+      <label class="r-field">Transkripsi<select data-processing-mode>
+        <option value="live">Langsung · export otomatis per jam</option><option value="hourly">Rekam · transkripsi per jam</option>
+      </select></label>
+      <p data-hourly-status role="status">Pilih mode dan mulai dengarkan radio.</p>
+      <p class="r-noise-hint">Mode rekam memproses pada pergantian jam WIB. Berhenti lebih awal memproses batch parsial. Audio dan hasil hanya tersimpan selama halaman DHOCC terbuka. Pastikan perekaman diizinkan perusahaan.</p>
+      <div class="r-actions">${go('File History','history','history')}${go('Atur export','export','settings')}</div>
+    </div>` : ''}
     <p class="r-live-input-message" data-monitor-message role="status"></p>
     ${s.canEdit ? `<div class="r-live-speech">
       <div class="r-live-speech-heading"><strong>Input produksi otomatis</strong><span class="r-badge" data-speech-status>Siap</span></div>
@@ -424,8 +433,8 @@ function exportSetup(s) {
       select('Site','site',[['','Semua site'], ...SITES],site),select('Shift','shift',[['','Semua shift'],...SHIFTS],shift),
       select('Format','format',FORMATS,format),input('Validasi','status','Valid saja','text','readonly')) +
       actions(button('Preview export','export-preview','eye','primary'))),
-    card('Export otomatis',`<label class="r-check"><input type="checkbox" name="auto" ${auto ? 'checked' : ''} ${disabled(s.canEdit)}>Buat file saat data valid berubah</label>
-      <p>File dibuat dengan cakupan ini saat import atau validasi menambah record valid, selama halaman radio terbuka. Unduh dari File History.</p>
+    card('Export otomatis',`<label class="r-check"><input type="checkbox" name="auto" ${auto ? 'checked' : ''} ${disabled(s.canEdit)}>Buat file otomatis setiap pergantian jam WIB</label>
+      <p>File dibuat jika ada perubahan record valid, maksimal satu kali per jam, selama workspace terbuka. Unduh dari File History. Export manual tetap tersedia.</p>
       ${actions(button('Simpan pengaturan','save-export','save','',!s.canEdit))}`),'r-equal') +
     notice('Data siap export','Hanya record valid dalam cakupan terpilih yang masuk file produksi. Batas per file 5.000 record.') +
     card('Riwayat export',historyList(s.history.filter(entry => entry.type === 'Export').slice(0,5)));
@@ -475,7 +484,7 @@ function history(s) {
   const rows = s.history.filter(entry => !s.historyFilter || entry.type === s.historyFilter);
   return heading('File History','Pantau import Excel/CSV, rekaman audio, dan export.') +
     card('Riwayat file',`<form class="r-filters" data-form="history-filter">
-      ${select('Jenis file','kind',[['','Semua file'],'Import Data','Import Audio','Export'],s.historyFilter)}</form>${historyList(rows)}`);
+      ${select('Jenis file','kind',[['','Semua file'],'Import Data','Import Audio','Radio Batch','Export'],s.historyFilter)}</form>${historyList(rows)}`);
 }
 function audit(s) {
   const users = [...new Set(s.audit.map(entry => entry.user))];

@@ -315,3 +315,5 @@
 
 /* Radio audio conditioning */
 .r-noise-panel{margin-top:16px;border:1px solid var(--r-border);border-radius:14px;background:#fffaf5;padding:14px;display:grid;gap:10px}.r-noise-panel .r-field{max-width:420px}.r-noise-meter-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px;font-size:12px}.r-noise-meter-row meter{flex:1;min-width:100px;max-width:360px;height:16px;accent-color:#f58220}.r-noise-meter-row span{min-width:90px;font-variant-numeric:tabular-nums}.r-noise-clip{color:#b54749;font-weight:700}.radio-workspace .r-noise-status,.radio-workspace .r-noise-hint{margin:0;font-size:12px;line-height:1.5}.r-noise-status{font-weight:600;color:#a14b08}
+
+.radio-workspace .r-hourly-panel [data-hourly-status]{font-size:13px;font-weight:600;margin:0;overflow-wrap:anywhere}.r-hourly-panel{background:#f7faf8}

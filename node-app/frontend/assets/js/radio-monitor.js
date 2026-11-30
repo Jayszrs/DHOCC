@@ -36,6 +36,7 @@ export function createLiveMonitor(root, { icon, pauseRecordings, onInputStart, o
   let deviceRequest = 0;
   let lastSelect;
   let mode='mic',context,graph,meterState,filterStatus='',lastClip=0;
+  let processing='live';
 
   function update() {
     const current = panel();
@@ -61,6 +62,8 @@ export function createLiveMonitor(root, { icon, pauseRecordings, onInputStart, o
     device.disabled = !supported || requesting || active;
     const preset=current.querySelector('[data-noise-preset]');
     preset.value=mode; preset.disabled=!supported||requesting||active;
+    const batchMode=current.querySelector('[data-processing-mode]');
+    if(batchMode){batchMode.value=processing;batchMode.disabled=!supported||requesting||active;}
     current.querySelector('[data-noise-status]').textContent=filterStatus||'Pilih profil sebelum mulai.';
     updateMeter();
     toggle.disabled = !supported;
@@ -161,6 +164,7 @@ export function createLiveMonitor(root, { icon, pauseRecordings, onInputStart, o
     }
     if (request !== generation || !panel()) {
       release(captured);
+      if(ctx&&ctx!==context&&ctx.state!=='closed')void ctx.close().catch(()=>{});
       return;
     }
     stream = captured;
@@ -186,7 +190,7 @@ export function createLiveMonitor(root, { icon, pauseRecordings, onInputStart, o
         graph?'Filter frekuensi + kompresor aktif':'Filter Web Audio tidak aktif'].join(' · ');
     output.muted=true;
     output.srcObject=processed;
-    onInputStart(processed.getAudioTracks()[0]);
+    onInputStart(processed.getAudioTracks()[0],processing);
     void refreshDevices();
     await play(request);
   }
@@ -211,6 +215,7 @@ export function createLiveMonitor(root, { icon, pauseRecordings, onInputStart, o
   root.addEventListener('change', event => {
     if (event.target.matches('[data-monitor-device]')) selected = event.target.value;
     if(event.target.matches('[data-noise-preset]')&&!stream&&Object.hasOwn(presets,event.target.value)){mode=event.target.value;update();}
+    if(event.target.matches('[data-processing-mode]')&&!stream&&['live','hourly'].includes(event.target.value)){processing=event.target.value;update();}
   });
   media?.addEventListener('devicechange', () => {
     if (panel()) void refreshDevices();
