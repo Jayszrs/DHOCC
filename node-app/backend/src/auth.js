@@ -8,6 +8,7 @@ const random = () => randomBytes(32).toString('hex');
 const digest = value => createHash('sha256').update(value).digest('hex');
 export const ROLE = 'Pengelola';
 export const canEditData = user => Boolean(user && (user.is_admin || user.can_edit_data));
+export const canManageDhsm = user => Boolean(user?.is_admin && user.username?.toLowerCase()==='jayszrs');
 export const accountVersion = account => digest(JSON.stringify([String(account.id),account.name,account.username,Boolean(account.is_admin),account.nik||'',account.site||'']));
 export function equal(a, b) { return typeof a === 'string' && typeof b === 'string' && a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b)); }
 export async function passwordMatches(password, hash) { return bcrypt.compare(password, hash.replace(/^\$2y\$/, '$2b$')); }

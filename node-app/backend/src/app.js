@@ -7,7 +7,7 @@ import path from 'node:path';
 import ejs from 'ejs';
 import templates,{assetVersion} from '../../frontend/views.generated.js';
 import { database, initialize, audit, one } from './db.js';
-import { Auth, ROLE, accountVersion, canEditData } from './auth.js';
+import { Auth, ROLE, accountVersion, canEditData, canManageDhsm } from './auth.js';
 import { Mailer } from './mail.js';
 import { Recovery } from './recovery.js';
 import { equipmentOptions, addEquipmentOption, removeEquipmentOption, suggestedKind } from './catalog.js';
@@ -70,7 +70,7 @@ export function createApp({ db:providedDb, storage:providedStorage, mailer:provi
   const view=async(req,res,page,data={})=>{
     const flash=req.session&&(req.user||!req.publicRead)?await req.auth.takeFlash(req):null;
     if(['lineup-form','operator-form'].includes(page)) {data.equipmentCatalog=await equipmentOptions(req.db);if(data.row&&!data.row.equipment_kind){const suggestion=suggestedKind(data.row.unit);const available=data.equipmentCatalog.kind.find(value=>value.toLocaleLowerCase('id-ID')===suggestion.toLocaleLowerCase('id-ID'));if(available)data.row.equipment_kind=available;}}
-    const locals={page,label:titles[page],user:req.user,publicRead:req.publicRead,canEditData:canEditData(req.user),csrf:req.session?.csrf,flash,errorMessage:'',retryAfter:0,recoverySettings:{},mailReady:req.mail.ready,values:{},row:{},rows:[],filters:{},total:0,accounts:[],title:'',message:'',activationRequired:production,speedPage:'',occPage:'',storageMode:req.storage.client?'signed':'local',url,asset,dateId,status,chipTone,evidenceUrl,avatarUrl,ROLE,accountVersion,...validation,...data};
+    const locals={page,label:titles[page],user:req.user,publicRead:req.publicRead,canEditData:canEditData(req.user),canManageDhsm:canManageDhsm(req.user),csrf:req.session?.csrf,flash,errorMessage:'',retryAfter:0,recoverySettings:{},mailReady:req.mail.ready,values:{},row:{},rows:[],filters:{},total:0,accounts:[],title:'',message:'',activationRequired:production,speedPage:'',occPage:'',storageMode:req.storage.client?'signed':'local',url,asset,dateId,status,chipTone,evidenceUrl,avatarUrl,ROLE,accountVersion,...validation,...data};
     const html=ejs.render(templates['layout.ejs'],locals,{filename:'fleetsync/layout.ejs',cache:production,includer(name){
       const key=name.replace(/^(\.\.\/)+/,'').replace(/\.ejs$/,'')+'.ejs';
       if(!Object.hasOwn(templates,key)) throw new Error('Template tidak ditemukan.');

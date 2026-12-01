@@ -63,9 +63,9 @@ test('original twelve-column DHSM export imports directly without helper cells o
 test('DHSM weekly imports deduplicate, retain snapshots, filter/export all results and enforce access',async()=>{
  const db=await database({url:'',dataDir:null});await initialize(db);
  try{
-  await db.query("INSERT INTO fleetsync.users(name,username,password_hash,is_admin) VALUES('DHSM Editor','dhsm.editor','unused',true),('DHSM Viewer','dhsm.viewer','unused',false)");
+  await db.query("INSERT INTO fleetsync.users(name,username,password_hash,is_admin,can_edit_data) VALUES('DHSM Owner','jayszrs','unused',true,true),('DHSM Editor','dhsm.editor','unused',false,true),('Jaelani','dhsm.admin','unused',true,true)");
   const cookie=async user=>{const token=randomBytes(32).toString('hex'),csrf=randomBytes(32).toString('hex');await db.query("INSERT INTO fleetsync.sessions(id,user_id,csrf,expires_at) VALUES($1,$2,$3,now()+interval '1 hour')",[createHash('sha256').update(token).digest('hex'),user,csrf]);return {token,csrf};};
-  const editor=await cookie(1),viewer=await cookie(2),app=createApp({db});
+  const editor=await cookie(1),viewer=await cookie(2),otherAdmin=await cookie(3),app=createApp({db});
   const get=(path,session=editor)=>request(app).get(path).set('Cookie','fleetsync_node='+session.token);
   const post=(session=editor)=>request(app).post('/dhsm-import').set('Cookie','fleetsync_node='+session.token);
   const empty=await get('/dhsm-dashboard');assert.equal(empty.status,200,empty.text);assert.match(empty.text,/Mulai dari laporan mingguan pertama/);
@@ -76,6 +76,15 @@ test('DHSM weekly imports deduplicate, retain snapshots, filter/export all resul
   const uploaded=await post().field('csrf',editor.csrf).attach('spreadsheet',sourceWorkbook,'weekly.xlsx');assert.equal(uploaded.status,303,uploaded.text);assert.match(uploaded.headers.location,/dhsm-dashboard\?report=/);
   const repo=new DhsmRepository(db,{id:1}),first=(await repo.imports())[0];assert.equal(first.report_date,'2026-11-27');assert.equal(first.metadata.pareto.verified,true);
   const firstPage=await get(uploaded.headers.location);assert.equal(firstPage.status,200,firstPage.text);assert.match(firstPage.text,/data-dhsm-total>3</);assert.match(firstPage.text,/data-dhsm-open>1</);assert.match(firstPage.text,/data-dhsm-sla>50%</);assert.match(firstPage.text,/name="from"/);assert.match(firstPage.text,/data-auto-filter/);
+  assert.match(firstPage.text,/name="report"/);assert.match(firstPage.text,/class="dhsm-history"/);assert.match(firstPage.text,/href="\/dhsm-import"/);
+  for(const other of [viewer,otherAdmin]){
+   const combined=await get('/dhsm-dashboard',other);
+   assert.equal(combined.status,200);assert.doesNotMatch(combined.text,/name="report"|class="dhsm-history"|weekly\.xlsx|href="\/dhsm-import"/);
+   assert.equal((await get('/dhsm-import',other)).status,403);
+   assert.equal((await post(other).field('csrf',other.csrf).attach('spreadsheet',sourceWorkbook,'weekly.xlsx')).status,403);
+   assert.equal((await get(uploaded.headers.location,other)).status,403);
+   assert.equal((await get('/dhsm-export?report='+first.id,other)).status,403);
+  }
   const same=await repo.import(sourceWorkbook,{filename:'same.xlsx'});assert.equal(same.already,true);assert.equal((await repo.imports()).length,1);
   const nextRows=[...records.map(r=>[...r]),['INC004','P3','Account request','ACP','Access','Requester','','','Assigned','Paused','28 Nov 08:00','1h','46354']];
   nextRows[1][8]='Resolved';nextRows[1][9]='Met';
@@ -97,6 +106,8 @@ test('DHSM weekly imports deduplicate, retain snapshots, filter/export all resul
   const before=(await repo.imports()).length;const bad=await post().field('csrf',editor.csrf).attach('spreadsheet',reportWorkbook([{name:'Wrong',rows:[['Wrong'],['No tickets']]}]),'bad.xlsx');assert.equal(bad.status,422,bad.text);assert.equal((await repo.imports()).length,before);
   const guest=request(app),anonymous=await guest.get('/dhsm-dashboard?'+query);
   assert.equal(anonymous.status,200);assert.match(anonymous.text,/data-dhsm-total>2</);assert.doesNotMatch(anonymous.text,/href="\/dhsm-(import|export)/);
+  assert.doesNotMatch(anonymous.text,/name="report"|class="dhsm-history"|weekly\.xlsx/);
+  assert.equal((await guest.get(uploaded.headers.location)).status,403);
   const ticketIds=html=>[...html.matchAll(/data-dhsm-ticket="([^"]+)"/g)].map(match=>match[1]);
   for(const [group,expected] of [
    ['all',['INC004','INC003','INC002','INC001']],
@@ -117,5 +128,13 @@ test('DHSM weekly imports deduplicate, retain snapshots, filter/export all resul
   assert.equal((await guest.get('/dhsm-dashboard?tickets=unknown')).status,422);
   for(const route of ['/dhsm-import','/dhsm-export']) assert.equal((await guest.get(route)).headers.location,'/login',route);
   assert.equal((await guest.post('/dhsm-import')).headers.location,'/login');
+  const requestRecord=['REQ260000311','P3','Account request','BCP','Account & Access','Fixture','','','Waiting Approval','Not Started','01 Dec 10:24','3m'];
+  const requestWorkbook=reportWorkbook([{name:'Service requests',rows:[headers.slice(0,12),requestRecord]}]);
+  const requestImport=await post().field('csrf',editor.csrf).attach('spreadsheet',requestWorkbook,'service-requests-20261201-1033.xlsx');
+  assert.equal(requestImport.status,303,requestImport.text);
+  const requestPage=await get(requestImport.headers.location);
+  assert.equal(requestPage.status,200);assert.deepEqual(ticketIds(requestPage.text),[requestRecord[0]]);
+  assert.equal((await repo.imports())[0].report_date,'2026-12-01');
+  assert.ok(ticketIds((await guest.get('/dhsm-dashboard')).text).includes(requestRecord[0]));
  }finally{await db.close();}
 });

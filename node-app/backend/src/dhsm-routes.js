@@ -1,16 +1,23 @@
 import {DHSM_TICKET_GROUPS,DhsmRepository,dhsmFilters,dhsmNumber,dhsmPercent,groupDhsmTickets,summarizeDhsm} from './dhsm.js';
-import {canEditData} from './auth.js';
+import {canManageDhsm} from './auth.js';
 import {HttpError,choice,text} from './validation.js';
 import {dhsmWorkbook} from './dhsm-export.js';
 
 const ticketGroups=['',...Object.keys(DHSM_TICKET_GROUPS)];
 
 export function dhsmRoutes(app,view,url,upload){
- const editor=req=>{if(!canEditData(req.user))throw new HttpError(403,'Akun ini memiliki akses lihat. Impor DHSM memerlukan akses edit data.');};
+ const requireManager=req=>{
+  if(!canManageDhsm(req.user))throw new HttpError(403,'Impor dan laporan per unggahan DHSM hanya tersedia untuk akun pemilik.');
+ };
+ const reportFilters=req=>{
+  const filters=dhsmFilters(req.query);
+  if(filters.report)requireManager(req);
+  return filters;
+ };
  const repo=req=>new DhsmRepository(req.db,req.user);
  const importView=async(req,res,errorMessage='')=>view(req,res,'dhsm-import',{label:'Impor laporan DHSM',dhsmImports:await repo(req).imports(),errorMessage,dhsmNumber});
  app.get('/dhsm-dashboard',async(req,res)=>{
-  const filters=dhsmFilters(req.query),ticketGroup=choice(req.query,'tickets',ticketGroups,''),page=Number(text(req.query,'p',8)||1);
+  const filters=reportFilters(req),ticketGroup=choice(req.query,'tickets',ticketGroups,''),page=Number(text(req.query,'p',8)||1);
   if(!Number.isSafeInteger(page)||page<1)throw new HttpError(422,'Halaman tiket tidak valid.');
   const data=await repo(req).dashboard(filters),matches=DHSM_TICKET_GROUPS[ticketGroup]?.matches;
   const rows=matches?data.rows.filter(matches):data.rows;
@@ -22,8 +29,8 @@ export function dhsmRoutes(app,view,url,upload){
    dhsmLink:changes=>url('dhsm-dashboard',{...filters,...changes}),
   });
  });
- app.get('/dhsm-import',async(req,res)=>{editor(req);return importView(req,res);});
- app.post('/dhsm-import',(req,_res,next)=>{editor(req);next();},upload,async(req,res)=>{
+ app.get('/dhsm-import',async(req,res)=>{requireManager(req);return importView(req,res);});
+ app.post('/dhsm-import',(req,_res,next)=>{requireManager(req);next();},upload,async(req,res)=>{
   req.auth.csrf(req);let temporary='';
   try{
    let file=req.files?.spreadsheet?.[0],filename=file?.originalname||text(req.body,'filename',180)||'Laporan DHSM.xlsx';
@@ -37,7 +44,7 @@ export function dhsmRoutes(app,view,url,upload){
   finally{if(temporary)await req.storage.remove(temporary).catch(()=>{});}
  });
  app.get('/dhsm-export',async(req,res)=>{
-  const filters=dhsmFilters(req.query),ticketGroup=choice(req.query,'tickets',ticketGroups,'');
+  const filters=reportFilters(req),ticketGroup=choice(req.query,'tickets',ticketGroups,'');
   const data=await repo(req).dashboard(filters),matches=DHSM_TICKET_GROUPS[ticketGroup]?.matches;
   const rows=matches?data.rows.filter(matches):data.rows,summary=matches?summarizeDhsm(rows):data.summary;
   const {selectedImport}=data;

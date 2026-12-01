@@ -89,8 +89,10 @@ function sourcePareto(sheet,date1904,tickets){
 }
 export function parseDhsm(bytes,extension='xlsx',options={}){
  if(extension!=='xlsx')throw new HttpError(422,'Pilih file Excel .xlsx hasil ekspor DHSM.');
- const workbook=readSpreadsheetTables(bytes,extension),sheet=workbook.sheets.find(s=>key(s.name)==='incidents management');
- if(!sheet)throw new HttpError(422,'Sheet Incidents Management tidak ditemukan. Gunakan file ekspor asli DHSM.');
+ const workbook=readSpreadsheetTables(bytes,extension);
+ const sheet=workbook.sheets.find(s=>key(s.name)==='incidents management')
+  ||workbook.sheets.find(s=>key(s.name)==='service requests');
+ if(!sheet)throw new HttpError(422,'Sheet Incidents Management atau Service Requests tidak ditemukan. Gunakan file ekspor asli DHSM.');
  const fields=['ticket','priority','title','site','category','requester','group','engineer','status','sla','created','aging','created date'];
  const header=sheet.rows.findIndex(r=>['ticket','title','status','site'].every(name=>r.some(v=>key(v)===name))&&r.some(v=>['created date','created'].includes(key(v))));
  if(header<0)throw new HttpError(422,'Header data tiket DHSM tidak lengkap. Periksa kolom Ticket, Title, Status, Site, dan Created.');
@@ -109,7 +111,7 @@ export function parseDhsm(bytes,extension='xlsx',options={}){
    if(previous){if(JSON.stringify(previous)!==JSON.stringify(record))throw new HttpError(422,`Nomor ${record.ticket} berulang dengan isi berbeda. Perbaiki duplikasi di Excel.`);duplicates++;}else seen.set(record.ticket,record);
   }catch(error){if(error.status)throw new HttpError(422,`Data tiket urutan ${index+1}: ${error.message}`);throw error;}
  }
- const tickets=[...seen.values()];if(!tickets.length)throw new HttpError(422,'Sheet Incidents Management belum berisi tiket.');
+ const tickets=[...seen.values()];if(!tickets.length)throw new HttpError(422,`Sheet ${sheet.name} belum berisi tiket.`);
  const summary=summarizeDhsm(tickets),pareto=sourcePareto(workbook.sheets.find(s=>key(s.name)==='pareto analysis'),workbook.date1904,tickets);
  return {tickets,from:summary.coverage.from,to:summary.coverage.to,reportDate:asOf||summary.coverage.to,duplicates,pareto,sheets:[sheet.name,...(pareto?[pareto.sheet]:[])]};
 }
