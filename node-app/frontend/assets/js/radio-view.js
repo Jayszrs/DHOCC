@@ -1,4 +1,4 @@
-import { HEADERS, REQUIRED_FIELDS, SAMPLE_TRANSCRIPT, matchesAudioReference } from './radio-record.js';
+import { HEADERS, RADIO_SITES, REQUIRED_FIELDS, SAMPLE_TRANSCRIPT, matchesAudioReference } from './radio-record.js';
 
 const paths = {
   home:'M3 10 12 3l9 7v10H3zM9 20v-7h6v7', radio:'M4 9h16v11H4zM6 9l12-5M7 13h5m-5 4h5m4-2h1',
@@ -62,7 +62,6 @@ const empty = text => `<p class="r-empty">${esc(text)}</p>`;
 const grid = (...items) => `<div class="r-grid">${items.join('')}</div>`;
 const pair = (left, right, klass = '') => `<div class="r-pair ${klass}">${left}${right}</div>`;
 const group = (...items) => `<div class="r-form">${items.join('')}</div>`;
-const SITES = [['Site A','Site A'],['BCP','BCP'],['ACP','ACP'],['TMR','TMR']];
 const SHIFTS = [['1','Shift 1'],['2','Shift 2']];
 const FORMATS = [['xlsx','Excel (.xlsx)'],['csv','CSV (.csv)']];
 const SOURCE_TYPES = ['DMR / Motorola','Analog VHF/UHF','SIP / RTP','PoC radio','Lainnya'];
@@ -113,7 +112,7 @@ function recordFilters(s, queue = false) {
   const materials = Array.from(new Set(s.rows.map(row => row.Material).filter(Boolean))).sort();
   return `<form class="r-filters" data-form="record-filter">
     ${!queue ? input('Tanggal','date',date,'date') : ''}
-    ${!queue ? select('Site','site',[['','Semua site'], ...SITES],site) : ''}
+    ${!queue ? select('Site','site',[['','Semua site'], ...RADIO_SITES],site) : ''}
     ${!queue ? select('Shift','shift',[['','Semua shift'], ...SHIFTS],shift) : ''}
     ${select('Status','status',[['','Semua status'], ...(queue ? ['Noise','Incomplete'] : ['Valid','Noise','Incomplete','Invalid'])],status)}
     ${!queue ? select('Material','material',[['','Semua material'], ...materials],material) : ''}
@@ -287,7 +286,7 @@ function live(s) {
     actions(go('Validation Queue','review','check'),go('Radio Sources','sources','radio'))) +
     liveInput(s) +
     actions(go('Import audio','audio','wave','soft',!s.canEdit)) +
-    `<form class="r-filters r-live-filters" data-form="live-filter">${select('Site','site',[['','Semua site'], ...SITES],s.live.site)}
+    `<form class="r-filters r-live-filters" data-form="live-filter">${select('Site','site',[['','Semua site'], ...RADIO_SITES],s.live.site)}
       ${select('Channel radio','channel',[['','Semua channel'], ...channels],s.live.channel)}
       ${select('Shift','shift',[['','Semua shift'], ...SHIFTS],s.live.shift)}</form>` +
     `<div data-live-results>${liveResults(s)}</div>`;
@@ -345,7 +344,7 @@ function dataUpload(s) {
         '.xlsx,.csv',s.canEdit,s.dataFile ? [s.dataFile] : []) + actions(
           button('Pilih contoh Excel','sample:xlsx','table','',!s.canEdit),button('Pilih contoh CSV','sample:csv','file','',!s.canEdit))),
       card('Pengaturan data',group(
-        select('Site','site',SITES,s.dataMeta.site,disabled(s.canEdit)),select('Shift','shift',SHIFTS,s.dataMeta.shift,disabled(s.canEdit)),
+        select('Site','site',RADIO_SITES,s.dataMeta.site,disabled(s.canEdit)),select('Shift','shift',SHIFTS,s.dataMeta.shift,disabled(s.canEdit)),
         input('Tanggal produksi','date',s.dataMeta.date,'date',readonly(s.canEdit)),input('Mode','mode','Tambah data baru','text','readonly')) +
         actions(button('Lanjut mapping','parse','right','primary',!s.canEdit))), 'r-equal') +
     notice('Pastikan format data sesuai','Gunakan header pada baris pertama. Kolom Time menggunakan waktu kerja yang tercatat di file.');
@@ -388,7 +387,7 @@ function audioUpload(s) {
     audioSteps(0) + pair(card('Upload rekaman radio',uploadZone('radio-audio','Tarik file audio ke sini',
       'WAV, MP3, M4A, OGG, WebM, FLAC · maks. '+s.uploadLimit+' MB per file · 10 file',
       '.wav,.mp3,.m4a,.ogg,.webm,.flac',s.canEdit,s.audioFiles.flatMap(item => item.file ? [item.file] : []),true) + actions(button('Pilih contoh audio','sample:audio','wave','',!s.canEdit))),
-      card('Metadata batch',group(select('Site','site',SITES,s.audioMeta.site,disabled(s.canEdit)),
+      card('Metadata batch',group(select('Site','site',RADIO_SITES,s.audioMeta.site,disabled(s.canEdit)),
         select('Shift','shift',SHIFTS,s.audioMeta.shift,disabled(s.canEdit)),input('Tanggal produksi','date',s.audioMeta.date,'date',readonly(s.canEdit)),
         input('Channel / talkgroup','channel',s.audioMeta.channel,'text','maxlength="80" '+readonly(s.canEdit))) +
         `<p>${s.provider ? 'Rekaman dikirim ke provider transkripsi yang dikonfigurasi setelah konfirmasi.' :
@@ -433,7 +432,7 @@ function exportSetup(s) {
   const { date, site, shift, format, auto } = s.export;
   return heading('Export Center','Siapkan file produksi Excel atau CSV dan lihat riwayat ekspor.',actions(go('File History','history','history'))) +
     pair(card('Scope data',group(input('Tanggal produksi','date',date,'date'),
-      select('Site','site',[['','Semua site'], ...SITES],site),select('Shift','shift',[['','Semua shift'],...SHIFTS],shift),
+      select('Site','site',[['','Semua site'], ...RADIO_SITES],site),select('Shift','shift',[['','Semua shift'],...SHIFTS],shift),
       select('Format','format',FORMATS,format),input('Validasi','status','Valid saja','text','readonly')) +
       actions(button('Preview export','export-preview','eye','primary'))),
     card('Export otomatis',`<label class="r-check"><input type="checkbox" name="auto" ${auto ? 'checked' : ''} ${disabled(s.canEdit)}>Buat file otomatis setiap pergantian jam WIB</label>
@@ -473,7 +472,7 @@ function sourceForm(s) {
   return heading(source.id ? 'Edit Sumber Radio' : 'Tambah Sumber Radio','Siapkan akses audio yang didukung perangkat.',
     actions(back('Kembali ke Radio Sources','sources'))) +
     pair(card('Konfigurasi sumber',group(
-      input('Nama sumber','name',source.name,'text','maxlength="100" placeholder="Gateway Site A"'),
+      input('Nama sumber','name',source.name,'text','maxlength="100" placeholder="Gateway BCP"'),
       select('Tipe radio','type',SOURCE_TYPES,source.type),
       select('Metode input','method',SOURCE_METHODS,source.method),
       input('Endpoint / path','endpoint',source.endpoint,'text','maxlength="260" placeholder="Alamat gateway atau folder audio"'),

@@ -9,19 +9,18 @@
   <header class="radio-mobile-header">
     <button type="button" class="r-button soft" data-drawer="open" aria-label="Buka menu radio" aria-controls="radio-nav" aria-expanded="false" data-icon="menu"></button>
     <span class="r-brand"><img src="<%= asset('radio-logo.svg') %>" alt="DH" width="96" height="38"><small>Radio</small></span>
-    <span class="r-badge">Site A</span>
   </header>
   <div class="radio-shell">
     <aside class="radio-nav" id="radio-nav" aria-label="Menu Radio Operations">
       <div class="r-brand"><img src="<%= asset('radio-logo.svg') %>" width="96" height="38" alt="DH"><small>Radio Operations</small></div>
       <button type="button" class="r-button soft r-close" data-drawer="close" data-icon="close">Tutup</button>
       <p class="r-nav-label">OPERATIONS</p>
-      <div class="r-drawer-context"><strong>CONTROL ROOM · SITE A</strong><span><%= user.name %></span></div>
+      <div class="r-drawer-context"><strong>CONTROL ROOM</strong><span><%= user.name %></span></div>
       <nav class="r-nav-links" aria-label="Halaman radio">
         <% for(const [key,label,,icon] of menu){ %><button type="button" class="r-nav-item" data-page="<%= key %>" data-icon="<%= icon %>"><%= label %></button><% } %>
       </nav>
       <div class="r-nav-foot">
-        <p class="r-nav-label">CONTROL ROOM · SITE A</p>
+        <p class="r-nav-label">CONTROL ROOM</p>
         <span class="r-badge warning">Gateway belum terhubung</span>
         <p class="r-account"><%= user.name %> · <%= canEditData ? 'Dispatcher' : 'Lihat data' %></p>
         <a href="<%= url('dashboard') %>" class="r-button" data-icon="left">Kembali ke DHOCC</a>

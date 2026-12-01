@@ -1,5 +1,6 @@
 export const HEADERS = ['Unit', 'EXC', 'Load', 'Material', 'Time', 'Valid', 'Notifikasi'];
 export const REQUIRED_FIELDS = HEADERS.slice(0, 5);
+export const RADIO_SITES = ['BCP', 'KCP', 'ACP', 'SSCP'];
 
 export const SAMPLE_ROWS = [
   ['DT2901', 'EX4040', '3', 'OB', '11:42:08', 'Noise', '!'],

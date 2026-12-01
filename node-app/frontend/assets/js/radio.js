@@ -1,4 +1,4 @@
-import { HEADERS, REQUIRED_FIELDS, SAMPLE_ROWS, extractProductionFields, importTime, liveProductionRecord, matchesAudioReference, normalizeRecord, radioAudioReference, recordKey } from './radio-record.js';
+import { HEADERS, RADIO_SITES, REQUIRED_FIELDS, SAMPLE_ROWS, extractProductionFields, importTime, liveProductionRecord, matchesAudioReference, normalizeRecord, radioAudioReference, recordKey } from './radio-record.js';
 import { esc, icon, liveResults, screens, topLevel } from './radio-view.js';
 import { createLiveMonitor } from './radio-monitor.js';
 import { createLiveSpeech } from './radio-speech.js';
@@ -10,6 +10,7 @@ const root = document.querySelector('#radio-workspace');
 const content = root.querySelector('#radio-content');
 const dialog = root.querySelector('#radio-dialog');
 const nav = root.querySelector('#radio-nav');
+const defaultSite = RADIO_SITES[0];
 const monitor = createLiveMonitor(root, {
   icon,
   pauseRecordings: () => content.querySelectorAll('[data-playback] audio').forEach(audio => audio.pause()),
@@ -17,7 +18,7 @@ const monitor = createLiveMonitor(root, {
     if(!s.canEdit)return;
     if(mode==='hourly'){
       try{
-        hourly.start(track,{site:s.live.site||'Site A',shift:s.live.shift||'1',channel:s.live.channel||'Receiver lokal',language:s.settings.language});
+        hourly.start(track,{site:s.live.site||defaultSite,shift:s.live.shift||'1',channel:s.live.channel||'Receiver lokal',language:s.settings.language});
         s.liveSpeech={tone:'warning',label:'Merekam per jam',message:'Audio dikumpulkan dahulu. Transkripsi dimulai saat pergantian jam.',interim:'',offerInstall:false};
         renderLiveSpeech();
       }catch(error){hourlyMessage=error.message;renderHourly();}
@@ -32,7 +33,7 @@ const clock = new Intl.DateTimeFormat('id-ID', { timeZone:'Asia/Jakarta', hour:'
 const dateNow = () => day.format(new Date());
 const timeNow = () => clock.format(new Date()).replaceAll('.', ':');
 const newFilters = () => ({ date:'', site:'', shift:'', status:'', material:'', search:'' });
-const newMetadata = () => ({ date:dateNow(), site:'Site A', shift:'1', channel:'CH 01 / Hauling' });
+const newMetadata = () => ({ date:dateNow(), site:defaultSite, shift:'1', channel:'CH 01 / Hauling' });
 const newSettings = () => ({ format:'xlsx', language:'id', auto:true });
 const newExport = () => ({ date:'', site:'', shift:'', format:'xlsx', auto:true });
 const newSource = () => ({ name:'', type:'DMR / Motorola', method:'Recording server', endpoint:'', channel:'' });
@@ -55,7 +56,7 @@ const s = {
   uploadLimit:Number(root.dataset.uploadLimit), sample:root.dataset.sample,
   rows:SAMPLE_ROWS.map(row => ({
     ...normalizeRecord(fromArray(row)), id:++serial, demo:true, source:'Contoh',
-    site:'Site A', shift:'1', date:'2026-11-28', channel:'CH 01 / Hauling',
+    site:defaultSite, shift:'1', date:'2026-11-28', channel:'CH 01 / Hauling',
   })),
   filters:newFilters(), live:{site:'',channel:'',shift:''}, liveSpeech:null, latestSpeech:null, rowLimit:100,
   dataMeta:newMetadata(), audioMeta:newMetadata(), dataFile:null, upload:null, mapping:{}, pending:[],
@@ -71,7 +72,7 @@ const s = {
 };
 const vocabulary = createRadioVocabulary(root.dataset.userId);
 const speech = createLiveSpeech({
-  getHints: () => vocabulary.hints(s.live.site || 'Site A',s.settings.language),
+  getHints: () => vocabulary.hints(s.live.site || defaultSite,s.settings.language),
   onState(state) {
     s.liveSpeech = state;
     renderLiveSpeech();
@@ -227,7 +228,7 @@ function saveLiveTransmission({text,alternatives,confidence,receivedAt}) {
     return;
   }
   const row = {
-    ...fields, date:day.format(receivedAt), site:s.live.site || 'Site A',
+    ...fields, date:day.format(receivedAt), site:s.live.site || defaultSite,
     shift:s.live.shift || '1', channel:s.live.channel || 'Receiver lokal',
     transcript:text, source:'Live Radio', speechLanguage:s.settings.language, demo:false,
   };
