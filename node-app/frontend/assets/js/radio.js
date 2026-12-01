@@ -206,6 +206,7 @@ function renderLiveSpeech() {
     interim.textContent = state.interim;
     interim.hidden = !state.interim;
   }
+  $('[data-speech-empty]').hidden = Boolean(state?.interim || s.latestSpeech);
   if (s.latestSpeech) {
     $('[data-speech-latest]').hidden = false;
     $('[data-speech-final]').textContent = s.latestSpeech.text;

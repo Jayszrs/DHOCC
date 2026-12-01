@@ -227,6 +227,22 @@ function liveInput(s) {
         <button type="button" class="r-button" data-monitor-sound hidden>${icon('volume')}<span>Bisukan</span></button>
       </div>
     </div>
+    <p class="r-live-input-message" data-monitor-message role="status"></p>
+    <section class="r-live-speech" aria-labelledby="r-live-speech-title">
+      <div class="r-live-speech-heading"><strong id="r-live-speech-title">Transkripsi langsung</strong>
+        ${s.canEdit ? '<span class="r-badge" data-speech-status>Siap</span>' : '<span class="r-badge">Akses lihat</span>'}
+      </div>
+      ${s.canEdit ? `<p data-speech-message role="status">Klik Dengarkan langsung untuk mulai transkripsi.</p>
+        <div class="r-actions" data-speech-install hidden>${button('Siapkan transkripsi','speech-install','download','soft')}</div>
+        <p class="r-live-speech-text" data-speech-empty>Belum ada teks dari radio.</p>
+        <p class="r-live-speech-text" data-speech-interim hidden></p>
+        <div data-speech-latest hidden>
+          <p class="r-live-speech-text" data-speech-final></p>
+          <div class="r-actions"><span class="r-badge" data-speech-result role="status"></span>
+            <span data-speech-review hidden>${button('Koreksi hasil','speech-review','edit')}</span>
+            ${go('Production Data','data','table')}${go('Validation Queue','review','check')}</div>
+        </div>` : '<p>Transkripsi tersedia untuk akun dengan akses edit.</p>'}
+    </section>
     <div class="r-noise-panel">
       <div class="r-live-speech-heading"><strong>Anti-noise radio</strong><span class="r-badge">Built-in</span></div>
       <label class="r-field">Profil audio<select data-noise-preset>
@@ -245,19 +261,6 @@ function liveInput(s) {
       <p data-hourly-status role="status">Pilih mode dan mulai dengarkan radio.</p>
       <p class="r-noise-hint">Mode rekam memproses pada pergantian jam WIB. Berhenti lebih awal memproses batch parsial. Audio dan hasil hanya tersimpan selama halaman DHOCC terbuka. Pastikan perekaman diizinkan perusahaan.</p>
       <div class="r-actions">${go('File History','history','history')}${go('Atur export','export','settings')}</div>
-    </div>` : ''}
-    <p class="r-live-input-message" data-monitor-message role="status"></p>
-    ${s.canEdit ? `<div class="r-live-speech">
-      <div class="r-live-speech-heading"><strong>Input produksi otomatis</strong><span class="r-badge" data-speech-status>Siap</span></div>
-      <p data-speech-message role="status">Aktifkan Dengarkan langsung untuk mulai mencatat.</p>
-      <div class="r-actions" data-speech-install hidden>${button('Siapkan transkripsi','speech-install','download','soft')}</div>
-      <p class="r-live-speech-text" data-speech-interim hidden></p>
-      <div data-speech-latest hidden>
-        <p class="r-live-speech-text" data-speech-final></p>
-        <div class="r-actions"><span class="r-badge" data-speech-result role="status"></span>
-          <span data-speech-review hidden>${button('Koreksi hasil','speech-review','edit')}</span>
-          ${go('Production Data','data','table')}${go('Validation Queue','review','check')}</div>
-      </div>
     </div>` : ''}
   </section>`;
 }
