@@ -36,7 +36,7 @@ export function speedRoutes(app,view,url,upload) {
   catch(error){if(!error.status)throw error;res.status(error.status);return importView(req,res,null,{errorMessage:error.message});}
  });
  for(const page of Object.keys(labels))app.get('/'+page,async(req,res)=>{
-  const repo=new SpeedRepository(req.db,req.user.id),filters=speedFilters(req.query),data={speedPage:page,label:labels[page],speedFilters:filters,speedNumber};
+  const repo=new SpeedRepository(req.db,req.user?.id),filters=speedFilters(req.query),data={speedPage:page,label:labels[page],speedFilters:filters,speedNumber};
   if(page==='speed-unit'){filters.unit=speedUnit(req.query,true);data.speedUnit=await repo.unit(filters.unit);const rawPage=Number(text(req.query,'raw_page',8)||1);if(!Number.isSafeInteger(rawPage)||rawPage<1)throw new HttpError(422,'Halaman GPS tidak valid.');data.tab=text(req.query,'tab',10)==='gps'?'gps':'recap';data.gps=data.tab==='gps'?await repo.records(filters.unit,filters,sourceFiles(req.storage),rawPage):{total:data.speedUnit.raw_count,rows:[],headers:[],page:1,pages:1};data.label='Speed '+filters.unit;}
   [data.speedSummary,data.speedDaily,data.speedUnits]=await Promise.all([repo.summary(filters),repo.daily(filters),repo.units(filters)]);
   if(page==='speed-dashboard'){

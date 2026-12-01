@@ -23,6 +23,7 @@ import * as validation from './validation.js';
 import { HEADERS,readSpreadsheet,exportRows,xlsx,csv } from './spreadsheet.js';
 
 const ROOT=fileURLToPath(new URL('../../',import.meta.url));
+const publicReadPaths=new Set(['/','/dashboard','/speed-dashboard','/speed-map-data','/dhsm-dashboard']);
 const pages=['lineup','dashboard','detail','lineup-form','master','operator-form','import','audit','profile','accounts','account-reset','account-edit'];
 const actions=['lineup-save','lineup-delete','operator-save','operator-delete','profile-save','account-create','logout','import'];
 const titles={'lineup':'DH Line Up',dashboard:'Dashboard',detail:'Detail Unit','lineup-form':'Form Line Up',master:'Operator','operator-form':'Form Operator',dokumentasi:'Dokumentasi',import:'Impor Data',audit:'Riwayat Perubahan',profile:'Profil Saya',accounts:'Kelola Akun','account-reset':'Reset Password Akun','account-edit':'Edit Profil & Role',login:'Login',setup:'Buat Akun Pertama','forgot-password':'Lupa Password','reset-password':'Password Baru',error:'Kesalahan'};
@@ -58,11 +59,18 @@ export function createApp({ db:providedDb, storage:providedStorage, mailer:provi
     if(!services) services=(async()=>{const db=providedDb || await database();if(!production&&!providedDb) await initialize(db);const auth=new Auth(db,{production,activationHash}),mail=providedMailer || new Mailer();return {db,storage:providedStorage || new Storage(),auth,recovery:new Recovery(db,auth,mail),mail};})().catch(error=>{services=null;throw error;});
     return services;
   }
-  app.use(async(req,res,next)=>{const service=await getServices();Object.assign(req,service);await req.auth.session(req,res);next();});
+  app.use(async(req,res,next)=>{
+    Object.assign(req,await getServices());
+    const route=req.path.toLowerCase().replace(/\/$/,'')||'/';
+    req.publicRead=(req.method==='GET'||req.method==='HEAD')&&publicReadPaths.has(route);
+    await req.auth.session(req,res,!req.publicRead);
+    if(req.publicRead&&req.user?.must_change_password) req.user=null;
+    next();
+  });
   const view=async(req,res,page,data={})=>{
-    const flash=await req.auth.takeFlash(req);
+    const flash=req.session&&(req.user||!req.publicRead)?await req.auth.takeFlash(req):null;
     if(['lineup-form','operator-form'].includes(page)) {data.equipmentCatalog=await equipmentOptions(req.db);if(data.row&&!data.row.equipment_kind){const suggestion=suggestedKind(data.row.unit);const available=data.equipmentCatalog.kind.find(value=>value.toLocaleLowerCase('id-ID')===suggestion.toLocaleLowerCase('id-ID'));if(available)data.row.equipment_kind=available;}}
-    const locals={page,label:titles[page],user:req.user,canEditData:canEditData(req.user),csrf:req.session.csrf,flash,errorMessage:'',retryAfter:0,recoverySettings:{},mailReady:req.mail.ready,values:{},row:{},rows:[],filters:{},total:0,accounts:[],title:'',message:'',activationRequired:production,speedPage:'',occPage:'',storageMode:req.storage.client?'signed':'local',url,asset,dateId,status,chipTone,evidenceUrl,avatarUrl,ROLE,accountVersion,...validation,...data};
+    const locals={page,label:titles[page],user:req.user,publicRead:req.publicRead,canEditData:canEditData(req.user),csrf:req.session?.csrf,flash,errorMessage:'',retryAfter:0,recoverySettings:{},mailReady:req.mail.ready,values:{},row:{},rows:[],filters:{},total:0,accounts:[],title:'',message:'',activationRequired:production,speedPage:'',occPage:'',storageMode:req.storage.client?'signed':'local',url,asset,dateId,status,chipTone,evidenceUrl,avatarUrl,ROLE,accountVersion,...validation,...data};
     const html=ejs.render(templates['layout.ejs'],locals,{filename:'fleetsync/layout.ejs',cache:production,includer(name){
       const key=name.replace(/^(\.\.\/)+/,'').replace(/\.ejs$/,'')+'.ejs';
       if(!Object.hasOwn(templates,key)) throw new Error('Template tidak ditemukan.');
@@ -70,8 +78,10 @@ export function createApp({ db:providedDb, storage:providedStorage, mailer:provi
     }});
     res.type('html').send(html);
   };
-  app.get('/',(_req,res)=>res.redirect(303,url('lineup')));
+  app.get('/',(req,res)=>res.redirect(303,url(req.user?'lineup':'dashboard')));
   app.use(async(req,res,next)=>{
+    req.repo=new Repository(req.db,req.user?.id);
+    if(req.publicRead) return next();
     const page=req.path.slice(1);
     if(await req.auth.needsSetup()) { if(page!=='setup') return res.redirect(303,url('setup')); }
     else if(page==='setup') return res.redirect(303,url(req.user?'lineup':'login'));
@@ -87,7 +97,7 @@ export function createApp({ db:providedDb, storage:providedStorage, mailer:provi
       if(['upload-ticket','equipment-option','equipment-option-delete'].includes(page)) return res.status(403).json({error:'Akun ini hanya memiliki akses lihat data.'});
       throw new validation.HttpError(403,'Akun ini hanya dapat melihat dan mengekspor data. Hubungi administrator untuk perubahan Line Up atau Operator.');
     }
-    req.repo=new Repository(req.db,req.user?.id);next();
+    next();
   });
   for(const page of ['setup','login','forgot-password','reset-password']) app.all('/'+page,async(req,res)=>{
     if(!['GET','POST','HEAD'].includes(req.method)) throw new validation.HttpError(405,'Metode tidak didukung.');

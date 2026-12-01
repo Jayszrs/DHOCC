@@ -15,12 +15,12 @@ const fakeHash = '$2b$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2uheWG/igi.';
 
 export class Auth {
   constructor(db, { production = false, activationHash = '' } = {}) { this.db = db; this.production = production; this.activationHash = activationHash; this.cookieName = production ? '__Host-fleetsync' : 'fleetsync_node'; }
-  async session(req, res) {
+  async session(req, res, createIfMissing = true) {
     const cookie = parseCookie(req.headers.cookie || '')[this.cookieName];
     let session = /^[a-f0-9]{64}$/.test(cookie || '') ? await one(this.db, 'SELECT * FROM fleetsync.sessions WHERE id=$1 AND expires_at>now()', [digest(cookie)]) : null;
-    if (!session) session = await this.establish(req, res, null);
+    if (!session && createIfMissing) session = await this.establish(req, res, null);
     req.session = session;
-    req.user = session.user_id ? await one(this.db, 'SELECT id,name,username,created_at,is_admin,must_change_password,can_edit_data,nik,site,profile_photo FROM fleetsync.users WHERE id=$1', [session.user_id]) : null;
+    req.user = session?.user_id ? await one(this.db, 'SELECT id,name,username,created_at,is_admin,must_change_password,can_edit_data,nik,site,profile_photo FROM fleetsync.users WHERE id=$1', [session.user_id]) : null;
     if (req.user) await this.db.query("UPDATE fleetsync.sessions SET expires_at=now()+interval '8 hours' WHERE id=$1", [session.id]);
   }
   async establish(req, res, userId, db = this.db) {

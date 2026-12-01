@@ -22,7 +22,11 @@ test('speed module preserves weighted recaps, GPS archives, permissions and Line
    const line=await admin.get('/lineup');assert.ok(line.text.includes('href="/import"'));const speed=await admin.get('/speed-dashboard');assert.ok(!speed.text.includes('href="/import"'));assert.ok(speed.text.includes('<details class="nav-group" open>'));assert.equal((await admin.get('/dokumentasi')).headers.location,'/lineup');
    assert.equal((await admin.get('/speed-export?kind=daily')).status,200);
    const map=await admin.get('/speed-map-data?date=2026-10-23');assert.equal(map.status,200);assert.equal(map.body.status,'missing');assert.deepEqual(map.body.routes,[]);
-   assert.equal((await admin.get('/speed-map-data?date=not-a-date')).status,422);assert.equal((await request(app).get('/speed-map-data?date=2026-10-23')).status,303);
+   assert.equal((await admin.get('/speed-map-data?date=not-a-date')).status,422);
+   const guest=request(app),publicMap=await guest.get('/speed-map-data?date=2026-10-23');
+   assert.equal(publicMap.status,200);assert.deepEqual(publicMap.body,map.body);assert.equal(publicMap.headers['set-cookie'],undefined);
+   const dashboard=await guest.get('/speed-dashboard');assert.equal(dashboard.status,200);assert.match(dashboard.text,/data-map-url/);assert.doesNotMatch(dashboard.text,/href="\/speed-export/);
+   for(const route of ['/speed-import','/speed-export','/speed-unit?unit=DT2322&tab=gps']) assert.equal((await guest.get(route)).headers.location,'/login',route);
   });
   await t.test('dashboard comparison and recaps follow weighted date filters and empty periods',async()=>{
    const dashboard=await admin.get('/speed-dashboard');assert.equal(dashboard.status,200);assert.ok(dashboard.text.includes('Semua: 19,00 km/jam; bergerak: 38,00 km/jam'));assert.ok(dashboard.text.includes('Rekap harian terbaru'));assert.ok(dashboard.text.includes('Ringkasan bulanan fleet'));assert.ok(dashboard.text.includes('data-comparison-mode="detail"'));

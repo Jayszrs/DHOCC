@@ -95,6 +95,9 @@ test('DHSM weekly imports deduplicate, retain snapshots, filter/export all resul
   assert.equal((await get('/dhsm-dashboard?report=missing')).status,404);
   assert.equal((await get('/dhsm-dashboard?site=none')).status,200);
   const before=(await repo.imports()).length;const bad=await post().field('csrf',editor.csrf).attach('spreadsheet',reportWorkbook([{name:'Wrong',rows:[['Wrong'],['No tickets']]}]),'bad.xlsx');assert.equal(bad.status,422,bad.text);assert.equal((await repo.imports()).length,before);
-  const anonymous=await request(app).get('/dhsm-dashboard');assert.equal(anonymous.status,303);
+  const guest=request(app),anonymous=await guest.get('/dhsm-dashboard?'+query);
+  assert.equal(anonymous.status,200);assert.match(anonymous.text,/data-dhsm-total>2</);assert.doesNotMatch(anonymous.text,/href="\/dhsm-(import|export)/);
+  for(const route of ['/dhsm-import','/dhsm-export']) assert.equal((await guest.get(route)).headers.location,'/login',route);
+  assert.equal((await guest.post('/dhsm-import')).headers.location,'/login');
  }finally{await db.close();}
 });
