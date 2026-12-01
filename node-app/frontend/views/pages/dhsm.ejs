@@ -1,21 +1,40 @@
 <% const {summary:s,imports,selectedImport,options,coverage,tableRows}=dhsm; const source=(selectedImport||imports[0])?.metadata.pareto; const trend={title:'Tiket masuk per hari',note:'Berdasarkan tanggal pembuatan tiket. Klik titik untuk membuka tiket pada tanggal itu.',unit:' tiket',min:0,max:Math.ceil(Math.max(1,...s.trend.map(d=>d.total))/4)*4,series:[{name:'Tiket masuk',color:'#367bd0',data:s.trend.map(d=>({x:d.date,y:d.total,href:dhsmLink({from:d.date,to:d.date})}))},{name:'Masih terbuka',color:'#c36b31',data:s.trend.map(d=>({x:d.date,y:d.open,detail:'Status pada laporan yang dipilih',href:dhsmLink({from:d.date,to:d.date})}))}]}; %>
 <div class="dhsm-workspace">
+<%
+const ticketGroup=dhsm.ticketGroup;
+const ticketLink=(changes={})=>dhsmLink({tickets:ticketGroup||undefined,...changes})+'#dhsm-tickets';
+const ticketCurrent=group=>ticketGroup===group?'aria-current="true"':'';
+%>
 <header class="dhsm-page-heading"><div><h1>Dashboard DHSM</h1><p>Laporan ticketing · IT Shared Service</p></div><div class="dhsm-actions"><% if(user) { %><a class="subtle-button" href="<%= url('dhsm-export',dhsmFilters) %>"><%- include('../dhsm-icon',{icon:'download'}) %>Ekspor Excel</a><% } %><% if(canEditData){ %><a class="btn primary" href="<%= url('dhsm-import') %>"><%- include('../dhsm-icon',{icon:'upload'}) %>Impor laporan mingguan</a><% } %></div></header>
 <form class="dhsm-filters dhsm-filter-ribbon" method="get" action="<%= url('dhsm-dashboard') %>" data-auto-filter>
 <div class="dhsm-date-controls"><label>Laporan<select name="report"><option value="">Gabungan · tiket unik</option><% for(const report of imports){ %><option value="<%= report.id %>" <%= dhsmFilters.report===report.id?'selected':'' %>><%= dateId(report.report_date,true) %> · <%= report.filename %></option><% } %></select></label><label>Tanggal mulai<input type="date" name="from" value="<%= dhsmFilters.from %>"></label><label>Tanggal akhir<input type="date" name="to" value="<%= dhsmFilters.to %>"></label><a class="dhsm-reset" href="<%= url('dhsm-dashboard') %>">Reset filter</a></div>
 <details class="dhsm-extra-filters" <%= ['site','status','category','priority','search'].some(k=>dhsmFilters[k])?'open':'' %>><summary><%- include('../dhsm-icon',{icon:'filter'}) %>Site, status &amp; kategori<span><%= ['site','status','category','priority','search'].filter(k=>dhsmFilters[k]).length||'Semua data' %></span></summary><div class="dhsm-extra-grid">
 <% for(const [field,label]of [['site','Site'],['status','Status'],['category','Kategori'],['priority','Prioritas']]){ %><label><%= label %><select name="<%= field %>"><option value="">Semua <%= label.toLowerCase() %></option><% for(const option of options[field]){ %><option value="<%= option %>" <%= dhsmFilters[field]===option?'selected':'' %>><%= option %></option><% } %></select></label><% } %>
 <label class="dhsm-search">Cari tiket<input type="search" name="search" value="<%= dhsmFilters.search %>" placeholder="Nomor tiket, judul, engineer…" maxlength="200"></label></div></details>
-<% if(dhsmFilters.issue){ %><input type="hidden" name="issue" value="<%= dhsmFilters.issue %>"><% } %><button type="submit" class="btn primary" data-filter-apply>Tampilkan</button>
+<% if(dhsmFilters.issue){ %><input type="hidden" name="issue" value="<%= dhsmFilters.issue %>"><% } %>
+<% if(ticketGroup){ %><input type="hidden" name="tickets" value="<%= ticketGroup %>"><% } %>
+<button type="submit" class="btn primary" data-filter-apply>Tampilkan</button>
 </form>
 <div class="dhsm-context"><p><strong><%= s.total?dateId(s.coverage.from,true)+' – '+dateId(s.coverage.to,true):'Tidak ada tiket pada filter ini' %></strong><span><%= selectedImport?'Satu laporan · '+dateId(selectedImport.report_date):'Gabungan laporan · status terbaru per nomor tiket' %></span></p><span>Filter tanggal mengikuti <strong>Created Date</strong></span></div>
 <% if(dhsmFilters.issue){ %><p class="dhsm-active-filter">Gangguan: <strong><%= dhsmFilters.issue %></strong><a href="<%= dhsmLink({issue:''}) %>">Hapus filter gangguan</a></p><% } %>
 <% if(!imports.length){ %><section class="dhsm-empty dhsm-panel"><h2>Mulai dari laporan mingguan pertama</h2><p>Impor Excel DHSM untuk melihat tren tiket, gangguan yang paling sering terjadi, dan pencapaian SLA.</p><% if(canEditData){ %><a class="btn primary" href="<%= url('dhsm-import') %>">Impor Excel DHSM</a><% } %></section><% }else{ %>
-<section class="dhsm-metrics" aria-label="Ringkasan tiket pada filter aktif">
-<div class="dhsm-metric"><span class="dhsm-metric-label"><%- include('../dhsm-icon',{icon:'ticket'}) %>Total tiket</span><strong data-dhsm-total><%= dhsmNumber(s.total) %></strong><small>Nomor tiket unik</small></div>
-<div class="dhsm-metric dhsm-metric-open"><span class="dhsm-metric-label"><%- include('../dhsm-icon',{icon:'clock'}) %>Tiket terbuka</span><strong data-dhsm-open><%= dhsmNumber(s.open) %></strong><small><%= dhsmPercent(s.total?s.open/s.total*100:null) %> dari seluruh tiket</small></div>
-<div class="dhsm-metric dhsm-metric-done"><span class="dhsm-metric-label"><%- include('../dhsm-icon',{icon:'check'}) %>Tiket selesai</span><strong><%= dhsmNumber(s.closed) %></strong><small>Closed + Resolved</small></div>
-<div class="dhsm-metric dhsm-metric-sla"><span class="dhsm-metric-label"><%- include('../dhsm-icon',{icon:'shield'}) %>SLA terpenuhi</span><strong data-dhsm-sla><%= dhsmPercent(s.sla) %></strong><small><%= dhsmNumber(s.met) %> Met / <%= dhsmNumber(s.assessed) %> dinilai</small></div>
+<section class="dhsm-metrics" id="dhsm-metrics" aria-label="Ringkasan tiket pada filter aktif">
+<a class="dhsm-metric" href="<%= ticketLink({tickets:'all'}) %>" <%- ticketCurrent('all') %>>
+  <span class="dhsm-metric-label"><%- include('../dhsm-icon',{icon:'ticket'}) %><%= dhsmTicketGroups.all.label %></span>
+  <strong data-dhsm-total><%= dhsmNumber(s.total) %></strong><small>Nomor tiket unik</small>
+</a>
+<a class="dhsm-metric dhsm-metric-open" href="<%= ticketLink({tickets:'open'}) %>" <%- ticketCurrent('open') %>>
+  <span class="dhsm-metric-label"><%- include('../dhsm-icon',{icon:'clock'}) %><%= dhsmTicketGroups.open.label %></span>
+  <strong data-dhsm-open><%= dhsmNumber(s.open) %></strong><small><%= dhsmPercent(s.total?s.open/s.total*100:null) %> dari seluruh tiket</small>
+</a>
+<a class="dhsm-metric dhsm-metric-done" href="<%= ticketLink({tickets:'closed'}) %>" <%- ticketCurrent('closed') %>>
+  <span class="dhsm-metric-label"><%- include('../dhsm-icon',{icon:'check'}) %><%= dhsmTicketGroups.closed.label %></span>
+  <strong data-dhsm-closed><%= dhsmNumber(s.closed) %></strong><small>Closed + Resolved</small>
+</a>
+<a class="dhsm-metric dhsm-metric-sla" href="<%= ticketLink({tickets:'sla-met'}) %>" <%- ticketCurrent('sla-met') %>>
+  <span class="dhsm-metric-label"><%- include('../dhsm-icon',{icon:'shield'}) %><%= dhsmTicketGroups['sla-met'].label %></span>
+  <strong data-dhsm-sla><%= dhsmPercent(s.sla) %></strong><small><%= dhsmNumber(s.met) %> Met / <%= dhsmNumber(s.assessed) %> dinilai</small>
+</a>
 </section>
 <div class="dhsm-main-charts"><section class="dhsm-panel dhsm-pareto"><header class="dhsm-section-heading"><div><h2><%- include('../dhsm-icon',{icon:'chart'}) %>Pareto gangguan</h2><p>Judul gangguan dengan jumlah tiket terbanyak.</p></div><span class="dhsm-count"><%= s.issues.length %> jenis gangguan</span></header>
 <% if(s.total){ %><div class="dhsm-pareto-summary"><p><strong><%= s.focus %> jenis gangguan</strong> mencakup minimal 80% tiket.</p><span><%= s.issues[0].label %> · <strong><%= dhsmNumber(s.issues[0].count) %> tiket</strong></span></div>
@@ -37,7 +56,33 @@
 <section class="dhsm-panel"><header class="dhsm-section-heading"><div><h2><%- include('../dhsm-icon',{icon:'site'}) %>Tiket per site</h2><p>Klik site untuk membatasi laporan</p></div></header><div class="dhsm-bar-list"><% for(const item of s.sites){ %><a href="<%= dhsmLink({site:item.label}) %>"><span><%= item.label %></span><span class="dhsm-bar-track"><i style="width:<%= item.count/(s.sites[0]?.count||1)*100 %>%"></i></span><strong><%= dhsmNumber(item.count) %></strong></a><% } %></div></section>
 <section class="dhsm-sla-note"><h2>Dasar pencapaian SLA</h2><p><strong><%= s.met %> Met</strong> dan <strong><%= s.breached %> Breached</strong> dari <%= s.assessed %> tiket yang sudah dinilai.</p><p>Not Started dan Paused ditampilkan di data tiket, tetapi tidak masuk pembagi persentase SLA.</p></section></div></div>
 <div class="dhsm-bottom-charts"><section class="dhsm-panel dhsm-trend"><%- include('../analytics-chart',{chart:trend}) %></section><section class="dhsm-panel"><header class="dhsm-section-heading"><div><h2><%- include('../dhsm-icon',{icon:'grid'}) %>Kategori gangguan</h2><p>Sebaran tiket pada filter aktif</p></div></header><div class="dhsm-bar-list dhsm-category-bars"><% for(const item of s.categories){ %><a href="<%= dhsmLink({category:item.label}) %>"><span><%= item.label %></span><span class="dhsm-bar-track"><i style="width:<%= item.count/(s.categories[0]?.count||1)*100 %>%"></i></span><strong><%= dhsmNumber(item.count) %></strong></a><% } %></div></section></div>
-<section class="dhsm-panel dhsm-ticket-panel"><header class="dhsm-section-heading"><div><h2><%- include('../dhsm-icon',{icon:'ticket'}) %>Data tiket</h2><p><%= dhsmNumber(s.total) %> tiket sesuai filter · buka judul untuk rincian</p></div><% if(user) { %><a href="<%= url('dhsm-export',dhsmFilters) %>">Ekspor seluruh hasil</a><% } %></header><div class="dhsm-table-wrap" tabindex="0" role="region" aria-label="Tabel tiket DHSM, geser untuk melihat semua kolom"><table class="dhsm-table"><thead><tr><th>Ticket / tanggal</th><th>Judul gangguan</th><th>Site</th><th>Prioritas</th><th>Status</th><th>SLA</th><th>Engineer</th></tr></thead><tbody><% for(const ticket of tableRows){ %><tr data-dhsm-ticket="<%= ticket.ticket %>"><td><strong><%= ticket.ticket %></strong><small><%= dateId(ticket.created_date,true) %></small></td><td><details><summary><%= ticket.title %></summary><dl class="dhsm-ticket-details"><dt>Kategori</dt><dd><%= ticket.category||'Belum diisi' %></dd><dt>Requester</dt><dd><%= ticket.requester||'Belum diisi' %></dd><dt>Group</dt><dd><%= ticket.group||'Belum ditugaskan' %></dd><dt>Dibuat</dt><dd><%= ticket.created %></dd><dt>Usia saat ekspor</dt><dd><%= ticket.aging||'Tidak tersedia' %></dd></dl></details></td><td><%= ticket.site %></td><td><span class="dhsm-priority <%= ['P1','P2'].includes(ticket.priority)?'urgent':'' %>"><%= ticket.priority||'—' %></span></td><td><span class="dhsm-ticket-status <%= ['Closed','Resolved'].includes(ticket.status)?'done':'open' %>"><%= ticket.status %></span></td><td class="<%= ticket.sla==='Breached'?'dhsm-breached':'' %>"><%= ticket.sla||'—' %></td><td><%= ticket.engineer||'Belum ditugaskan' %></td></tr><% }if(!tableRows.length){ %><tr><td colspan="7">Tidak ada tiket pada filter ini. Coba reset filter atau pilih tanggal lainnya.</td></tr><% } %></tbody></table></div><footer class="dhsm-table-footer"><span><%= s.total?dhsmNumber((dhsm.page-1)*50+1):'0' %>–<%= dhsmNumber(Math.min(dhsm.page*50,s.total)) %> dari <%= dhsmNumber(s.total) %> tiket</span><nav aria-label="Halaman tiket"><% if(dhsm.page>1){ %><a class="subtle-button" href="<%= dhsmLink({p:dhsm.page-1}) %>">Sebelumnya</a><% } %><span>Halaman <%= dhsm.page %> / <%= dhsm.pages %></span><% if(dhsm.page<dhsm.pages){ %><a class="subtle-button" href="<%= dhsmLink({p:dhsm.page+1}) %>">Berikutnya</a><% } %></nav></footer></section>
+<section class="dhsm-panel dhsm-ticket-panel" id="dhsm-tickets" tabindex="-1" aria-labelledby="dhsm-ticket-heading">
+<header class="dhsm-section-heading">
+  <div>
+    <h2 id="dhsm-ticket-heading"><%- include('../dhsm-icon',{icon:'ticket'}) %><%= dhsmTicketGroups[ticketGroup]?.label||'Data tiket' %></h2>
+    <p><%= dhsmNumber(dhsm.ticketTotal) %> tiket sesuai filter · buka judul untuk rincian</p>
+  </div>
+  <div class="dhsm-ticket-actions">
+    <% if(ticketGroup){ %><a href="<%= dhsmLink({}) %>#dhsm-metrics">Kembali ke ringkasan</a><% } %>
+    <% if(user){ %><a href="<%= url('dhsm-export',{...dhsmFilters,tickets:ticketGroup||undefined}) %>">Ekspor hasil tiket</a><% } %>
+  </div>
+</header>
+<% if(ticketGroup&&dhsm.ticketSites.length){ %>
+<div class="dhsm-ticket-sites">
+  <h3>Tiket per site</h3>
+  <ul><% for(const site of dhsm.ticketSites){ %><li><a href="<%= ticketLink({site:site.label}) %>"><%= site.label %><strong><%= dhsmNumber(site.count) %></strong></a></li><% } %></ul>
+</div>
+<% } %>
+<div class="dhsm-table-wrap" tabindex="0" role="region" aria-label="Tabel tiket DHSM, geser untuk melihat semua kolom"><table class="dhsm-table"><thead><tr><th>Ticket / tanggal</th><th>Judul gangguan</th><th>Site</th><th>Prioritas</th><th>Status</th><th>SLA</th><th>Engineer</th></tr></thead><tbody><% for(const ticket of tableRows){ %><tr data-dhsm-ticket="<%= ticket.ticket %>"><td><strong><%= ticket.ticket %></strong><small><%= dateId(ticket.created_date,true) %></small></td><td><details><summary><%= ticket.title %></summary><dl class="dhsm-ticket-details"><dt>Kategori</dt><dd><%= ticket.category||'Belum diisi' %></dd><dt>Requester</dt><dd><%= ticket.requester||'Belum diisi' %></dd><dt>Group</dt><dd><%= ticket.group||'Belum ditugaskan' %></dd><dt>Dibuat</dt><dd><%= ticket.created %></dd><dt>Usia saat ekspor</dt><dd><%= ticket.aging||'Tidak tersedia' %></dd></dl></details></td><td><%= ticket.site %></td><td><span class="dhsm-priority <%= ['P1','P2'].includes(ticket.priority)?'urgent':'' %>"><%= ticket.priority||'—' %></span></td><td><span class="dhsm-ticket-status <%= ['Closed','Resolved'].includes(ticket.status)?'done':'open' %>"><%= ticket.status %></span></td><td class="<%= ticket.sla==='Breached'?'dhsm-breached':'' %>"><%= ticket.sla||'—' %></td><td><%= ticket.engineer||'Belum ditugaskan' %></td></tr><% }if(!tableRows.length){ %><tr><td colspan="7">Tidak ada tiket pada filter ini. Coba reset filter atau pilih tanggal lainnya.</td></tr><% } %></tbody></table></div>
+<footer class="dhsm-table-footer">
+  <span><%= dhsm.ticketTotal?dhsmNumber((dhsm.page-1)*50+1):'0' %>–<%= dhsmNumber(Math.min(dhsm.page*50,dhsm.ticketTotal)) %> dari <%= dhsmNumber(dhsm.ticketTotal) %> tiket</span>
+  <nav aria-label="Halaman tiket">
+    <% if(dhsm.page>1){ %><a class="subtle-button" href="<%= ticketLink({p:dhsm.page-1}) %>">Sebelumnya</a><% } %>
+    <span>Halaman <%= dhsm.page %> / <%= dhsm.pages %></span>
+    <% if(dhsm.page<dhsm.pages){ %><a class="subtle-button" href="<%= ticketLink({p:dhsm.page+1}) %>">Berikutnya</a><% } %>
+  </nav>
+</footer>
+</section>
 <details class="dhsm-history"><summary>Riwayat laporan · <%= imports.length %> impor</summary><div class="dhsm-table-wrap"><table class="dhsm-table"><thead><tr><th>Tanggal laporan</th><th>Nama file</th><th>Rentang tiket</th><th>Tiket</th><th></th></tr></thead><tbody><% for(const report of imports){ %><tr><td><%= dateId(report.report_date,true) %></td><td><%= report.filename %></td><td><%= dateId(report.period_start,true) %> – <%= dateId(report.period_end,true) %></td><td><%= report.ticket_count %></td><td><a href="<%= url('dhsm-dashboard',{report:report.id}) %>">Lihat laporan</a></td></tr><% } %></tbody></table></div></details>
 <p class="dhsm-footnote">Sumber: Incidents Management dan Pareto Analysis pada Excel DHSM. Filter tanggal berdasarkan Created Date; status dan Aging mengikuti ekspor laporan. Tidak ada perhitungan durasi penyelesaian tanpa data waktu selesai.</p>
 <% } %></div>

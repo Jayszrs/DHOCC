@@ -1,17 +1,26 @@
-import {DhsmRepository,dhsmFilters,dhsmNumber,dhsmPercent} from './dhsm.js';
+import {DHSM_TICKET_GROUPS,DhsmRepository,dhsmFilters,dhsmNumber,dhsmPercent,groupDhsmTickets,summarizeDhsm} from './dhsm.js';
 import {canEditData} from './auth.js';
-import {HttpError,text} from './validation.js';
+import {HttpError,choice,text} from './validation.js';
 import {dhsmWorkbook} from './dhsm-export.js';
+
+const ticketGroups=['',...Object.keys(DHSM_TICKET_GROUPS)];
 
 export function dhsmRoutes(app,view,url,upload){
  const editor=req=>{if(!canEditData(req.user))throw new HttpError(403,'Akun ini memiliki akses lihat. Impor DHSM memerlukan akses edit data.');};
  const repo=req=>new DhsmRepository(req.db,req.user);
  const importView=async(req,res,errorMessage='')=>view(req,res,'dhsm-import',{label:'Impor laporan DHSM',dhsmImports:await repo(req).imports(),errorMessage,dhsmNumber});
  app.get('/dhsm-dashboard',async(req,res)=>{
-  const filters=dhsmFilters(req.query),data=await repo(req).dashboard(filters),page=Number(text(req.query,'p',8)||1);
+  const filters=dhsmFilters(req.query),ticketGroup=choice(req.query,'tickets',ticketGroups,''),page=Number(text(req.query,'p',8)||1);
   if(!Number.isSafeInteger(page)||page<1)throw new HttpError(422,'Halaman tiket tidak valid.');
-  const pages=Math.max(1,Math.ceil(data.rows.length/50)),currentPage=Math.min(page,pages);
-  return view(req,res,'dhsm',{label:'Dashboard DHSM',dhsm:{...data,tableRows:data.rows.slice((currentPage-1)*50,currentPage*50),page:currentPage,pages},dhsmFilters:filters,dhsmNumber,dhsmPercent,dhsmLink:changes=>url('dhsm-dashboard',{...filters,...changes})});
+  const data=await repo(req).dashboard(filters),matches=DHSM_TICKET_GROUPS[ticketGroup]?.matches;
+  const rows=matches?data.rows.filter(matches):data.rows;
+  const pages=Math.max(1,Math.ceil(rows.length/50)),currentPage=Math.min(page,pages);
+  return view(req,res,'dhsm',{
+   label:'Dashboard DHSM',dhsmFilters:filters,dhsmNumber,dhsmPercent,dhsmTicketGroups:DHSM_TICKET_GROUPS,
+   dhsm:{...data,ticketGroup,ticketTotal:rows.length,ticketSites:matches?groupDhsmTickets(rows,'site'):data.summary.sites,
+    tableRows:rows.slice((currentPage-1)*50,currentPage*50),page:currentPage,pages},
+   dhsmLink:changes=>url('dhsm-dashboard',{...filters,...changes}),
+  });
  });
  app.get('/dhsm-import',async(req,res)=>{editor(req);return importView(req,res);});
  app.post('/dhsm-import',(req,_res,next)=>{editor(req);next();},upload,async(req,res)=>{
@@ -28,10 +37,14 @@ export function dhsmRoutes(app,view,url,upload){
   finally{if(temporary)await req.storage.remove(temporary).catch(()=>{});}
  });
  app.get('/dhsm-export',async(req,res)=>{
-  const filters=dhsmFilters(req.query),{rows,summary,selectedImport}=await repo(req).dashboard(filters);
+  const filters=dhsmFilters(req.query),ticketGroup=choice(req.query,'tickets',ticketGroups,'');
+  const data=await repo(req).dashboard(filters),matches=DHSM_TICKET_GROUPS[ticketGroup]?.matches;
+  const rows=matches?data.rows.filter(matches):data.rows,summary=matches?summarizeDhsm(rows):data.summary;
+  const {selectedImport}=data;
   const bytes=dhsmWorkbook({rows,summary,selectedImport},filters);
   // Send an XLSX byte stream directly, with a complete length and no cache/edge transformations.
-  const filename=`DHSM_${filters.from||summary.coverage.from||'awal'}_${filters.to||summary.coverage.to||'akhir'}.xlsx`;
+  const scope=matches?`${ticketGroup}_`:'';
+  const filename=`DHSM_${scope}${filters.from||summary.coverage.from||'awal'}_${filters.to||summary.coverage.to||'akhir'}.xlsx`;
   res.attachment(filename).set({'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','Content-Length':String(bytes.length),'Cache-Control':'no-store, no-transform'}).end(bytes);
  });
 }

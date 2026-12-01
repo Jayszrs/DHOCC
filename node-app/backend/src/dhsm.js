@@ -7,6 +7,13 @@ const clean=v=>String(v??'').replace(/\s+/g,' ').trim();
 const key=v=>clean(v).toLowerCase();
 const person=v=>/^[\s\ufffd\u2014-]*$/.test(clean(v))?'':clean(v);
 const finished=v=>['closed','resolved'].includes(key(v));
+const slaMet=v=>key(v)==='met';
+export const DHSM_TICKET_GROUPS={
+ all:{label:'Total tiket'},
+ open:{label:'Tiket terbuka',matches:ticket=>!finished(ticket.status)},
+ closed:{label:'Tiket selesai',matches:ticket=>finished(ticket.status)},
+ 'sla-met':{label:'SLA terpenuhi',matches:ticket=>slaMet(ticket.sla)},
+};
 export const DHSM_HEADERS=['Ticket','Priority','Title','Site','Category','Requester','Group','Engineer','Status','SLA','Created','Aging'];
 const months={jan:1,january:1,januari:1,feb:2,february:2,februari:2,mar:3,march:3,maret:3,apr:4,april:4,may:5,mei:5,jun:6,june:6,juni:6,jul:7,july:7,juli:7,aug:8,august:8,agu:8,agustus:8,sep:9,september:9,oct:10,october:10,okt:10,oktober:10,nov:11,november:11,dec:12,december:12,des:12,desember:12};
 function reportDay({filename='',reportDate=''}={}){
@@ -49,10 +56,21 @@ export function dhsmFilters(input={}){
  return filters;
 }
 export function filterDhsm(rows,f){return rows.filter(r=>(!f.from||r.created_date>=f.from)&&(!f.to||r.created_date<=f.to)&&['site','status','category','priority'].every(k=>!f[k]||key(r[k])===key(f[k]))&&(!f.issue||key(r.title)===key(f.issue))&&(!f.search||key([r.ticket,r.title,r.engineer,r.requester,r.group].join(' ')).includes(key(f.search))));}
+export function groupDhsmTickets(rows,field){
+ const groups=new Map();
+ for(const ticket of rows){
+  const label=ticket[field]||'Belum diisi',id=key(label);
+  const group=groups.get(id)||{label,count:0,open:0};
+  group.count++;
+  if(!finished(ticket.status)) group.open++;
+  groups.set(id,group);
+ }
+ return [...groups.values()].sort((a,b)=>b.count-a.count||a.label.localeCompare(b.label));
+}
 export function summarizeDhsm(rows){
- const group=field=>{const map=new Map();for(const r of rows){const label=r[field]||'Belum diisi',id=key(label);const item=map.get(id)||{label,count:0,open:0};item.count++;if(!finished(r.status))item.open++;map.set(id,item);}return [...map.values()].sort((a,b)=>b.count-a.count||a.label.localeCompare(b.label));};
+ const group=field=>groupDhsmTickets(rows,field);
  let cumulative=0;const issues=group('title').map((r,i)=>({...r,rank:i+1,cumulative:cumulative+=r.count,percent:rows.length?cumulative/rows.length*100:0}));
- const met=rows.filter(r=>key(r.sla)==='met').length,breached=rows.filter(r=>key(r.sla)==='breached').length,closed=rows.filter(r=>finished(r.status)).length;
+ const met=rows.filter(r=>slaMet(r.sla)).length,breached=rows.filter(r=>key(r.sla)==='breached').length,closed=rows.filter(r=>finished(r.status)).length;
  const days=new Map();for(const r of rows){const d=days.get(r.created_date)||{date:r.created_date,total:0,open:0};d.total++;if(!finished(r.status))d.open++;days.set(r.created_date,d);}
  const trend=[...days.values()].sort((a,b)=>a.date.localeCompare(b.date));
  return {total:rows.length,closed,open:rows.length-closed,met,breached,assessed:met+breached,sla:met+breached?met/(met+breached)*100:null,issues,sites:group('site'),statuses:group('status'),categories:group('category'),slas:group('sla'),priorities:group('priority'),trend,coverage:{from:trend[0]?.date||'',to:trend.at(-1)?.date||''},focus:issues.findIndex(r=>r.percent>=80)+1};

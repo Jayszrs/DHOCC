@@ -97,6 +97,24 @@ test('DHSM weekly imports deduplicate, retain snapshots, filter/export all resul
   const before=(await repo.imports()).length;const bad=await post().field('csrf',editor.csrf).attach('spreadsheet',reportWorkbook([{name:'Wrong',rows:[['Wrong'],['No tickets']]}]),'bad.xlsx');assert.equal(bad.status,422,bad.text);assert.equal((await repo.imports()).length,before);
   const guest=request(app),anonymous=await guest.get('/dhsm-dashboard?'+query);
   assert.equal(anonymous.status,200);assert.match(anonymous.text,/data-dhsm-total>2</);assert.doesNotMatch(anonymous.text,/href="\/dhsm-(import|export)/);
+  const ticketIds=html=>[...html.matchAll(/data-dhsm-ticket="([^"]+)"/g)].map(match=>match[1]);
+  for(const [group,expected] of [
+   ['all',['INC004','INC003','INC002','INC001']],
+   ['open',['INC004']],
+   ['closed',['INC003','INC002','INC001']],
+   ['sla-met',['INC002','INC001']],
+  ]){
+   assert.ok(anonymous.text.includes('tickets='+group+'#dhsm-tickets'));
+   const drilldown=await guest.get('/dhsm-dashboard?tickets='+group);
+   assert.equal(drilldown.status,200);assert.deepEqual(ticketIds(drilldown.text),expected);
+   assert.match(drilldown.text,/data-dhsm-total>4</);
+   assert.match(drilldown.text,/id="dhsm-tickets"/);
+  }
+  const closed=await guest.get('/dhsm-dashboard?tickets=closed&'+query);
+  assert.deepEqual(ticketIds(closed.text),['INC002','INC001']);
+  assert.match(closed.text,/Tiket per site[\s\S]*BCP<strong>2<\/strong>/);
+  assert.equal((await guest.get('/dhsm-dashboard?tickets=closed&status=New')).status,200);
+  assert.equal((await guest.get('/dhsm-dashboard?tickets=unknown')).status,422);
   for(const route of ['/dhsm-import','/dhsm-export']) assert.equal((await guest.get(route)).headers.location,'/login',route);
   assert.equal((await guest.post('/dhsm-import')).headers.location,'/login');
  }finally{await db.close();}
