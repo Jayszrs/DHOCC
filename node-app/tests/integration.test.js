@@ -40,7 +40,7 @@ test('JavaScript app parity using a real isolated PostgreSQL engine',async t=>{
       assert.doesNotMatch(page.headers['content-security-policy'],/wasm-unsafe-eval|huggingface\.co/);
     });
     await t.test('first run and CSRF-protected setup',async()=>{
-      assert.equal((await client.get('/lineup')).headers.location,'/setup');
+      assert.equal((await client.get('/lineup-form')).headers.location,'/setup');
       const setup=await client.get('/setup');assert.equal(setup.status,200);csrf=token(setup);assert.ok(csrf);
       assert.equal((await client.post('/setup').type('form').send({csrf:'invalid'})).status,419);
       const result=await client.post('/setup').type('form').send({csrf,name:'First Manager',username:'manager',password,password_confirmation:password});
@@ -154,7 +154,7 @@ test('JavaScript app parity using a real isolated PostgreSQL engine',async t=>{
     await t.test('private routes and logout revoke access',async()=>{
       const guest=request.agent(app);assert.equal((await guest.get('/accounts')).headers.location,'/login');assert.equal((await guest.get('/media').query({path:proof})).headers.location,'/login');
       assert.equal((await client.post('/logout').type('form').send({csrf})).headers.location,'/login');
-      assert.equal((await client.get('/lineup')).headers.location,'/login');
+      assert.equal((await client.get('/lineup-form')).headers.location,'/login');assert.equal((await client.get('/lineup')).status,200);
     });
     await t.test('login throttle is brief and survives new browser sessions',async()=>{
       const guest=request.agent(app),loginToken=token(await guest.get('/login'));

@@ -43,7 +43,7 @@ test('administrator assistance, required password change and profile editing',as
       assert.equal((await admin.post('/account-password-reset').type('form').send({...data,current_password:adminPassword,id:1})).status,422);
       const result=await admin.post('/account-password-reset').type('form').send({...data,current_password:adminPassword});assert.equal(result.status,303);assert.equal(result.headers.location,'/accounts');
       const target=await one(db,'SELECT password_hash,must_change_password FROM fleetsync.users WHERE id=2');assert.equal(target.must_change_password,true);assert.equal(await passwordMatches(temporary,target.password_hash),true);
-      assert.equal(Number((await one(db,'SELECT count(*) AS n FROM fleetsync.sessions WHERE user_id=2')).n),0);assert.equal((await operator.get('/lineup')).headers.location,'/login');assert.equal((await secondDevice.get('/profile')).headers.location,'/login');assert.equal((await admin.get('/lineup')).status,200);
+      assert.equal(Number((await one(db,'SELECT count(*) AS n FROM fleetsync.sessions WHERE user_id=2')).n),0);assert.equal((await operator.get('/profile')).headers.location,'/login');assert.equal((await secondDevice.get('/profile')).headers.location,'/login');assert.equal((await admin.get('/lineup')).status,200);
       const audits=JSON.stringify((await db.query('SELECT * FROM fleetsync.audit_logs')).rows);assert.ok(audits.includes('account_password_reset'));assert.ok(!audits.includes(temporary));assert.ok(!audits.includes(adminPassword));
     });
     await t.test('temporary password grants only password change and logout until replaced',async()=>{
@@ -53,7 +53,7 @@ test('administrator assistance, required password change and profile editing',as
       assert.equal((await operator.post('/profile-save').type('form').send({csrf:operatorToken,name:'Must not save',username:'tampered'})).headers.location,'/profile');
       assert.equal((await operator.post('/upload-ticket').send({csrf:operatorToken})).status,403);
       const result=await operator.post('/password-change').type('form').send({csrf:operatorToken,current_password:temporary,password:newPassword,password_confirmation:newPassword,id:1});assert.equal(result.status,303);assert.equal(result.headers.location,'/login');
-      assert.equal((await operator.get('/lineup')).headers.location,'/login');assert.equal((await one(db,'SELECT must_change_password FROM fleetsync.users WHERE id=2')).must_change_password,false);
+      assert.equal((await operator.get('/profile')).headers.location,'/login');assert.equal((await one(db,'SELECT must_change_password FROM fleetsync.users WHERE id=2')).must_change_password,false);
       assert.equal(await passwordMatches(adminPassword,(await one(db,'SELECT password_hash FROM fleetsync.users WHERE id=1')).password_hash),true);
       assert.equal((await login(operator,'operator.updated',temporary)).status,422);assert.equal((await login(operator,'operator.updated',newPassword)).status,303);assert.equal((await operator.get('/lineup')).status,200);
       assert.equal((await one(db,'SELECT name FROM fleetsync.users WHERE id=2')).name,'Updated Operator');
