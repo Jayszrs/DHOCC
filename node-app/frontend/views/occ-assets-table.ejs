@@ -1,6 +1,6 @@
 <div class="table-outer occ-assets-table"><div class="table-scroll"><table class="data-table">
  <caption class="sr-only">Master inventory OCC Jakarta Head Office</caption>
- <thead><tr><th scope="col">Inventory / aset</th><th scope="col">Kode setup</th><th scope="col">Qty</th><th scope="col">Brand / model</th><th scope="col">Penempatan</th><th scope="col">Kondisi</th><th scope="col">Dokumentasi</th><% if(canEditData){ %><th scope="col">Aksi</th><% } %></tr></thead>
+ <thead><tr><th scope="col">Inventory / aset</th><th scope="col">Kode setup</th><th scope="col">Qty</th><th scope="col">Brand / model</th><th scope="col">Penempatan</th><th scope="col">Kondisi</th><th scope="col">Dokumentasi</th><% if(showDataActions){ %><th scope="col">Aksi</th><% } %></tr></thead>
  <tbody><% for(const item of occAssets){const photoUrl=item.photo_count?url('occ-documentation',{id:item.id}):''; %><tr id="asset-<%= item.id %>">
   <td><strong class="operator-name"><%= item.name %></strong><small><%= item.category %></small><% if(item.specifications||item.related_device||item.notes){ %><details class="occ-asset-detail"><summary>Spesifikasi &amp; catatan</summary><dl><% for(const [key,title]of [['specifications','Spesifikasi'],['related_device','Perangkat terkait'],['notes','Catatan']]){if(item[key]){ %><div><dt><%= title %></dt><dd><%= item[key] %></dd></div><% }} %></dl></details><% } %></td>
   <td><span class="unit-label occ-asset-codes"><%= item.asset_code||'-' %></span></td>
@@ -8,7 +8,7 @@
   <td><strong><%= item.brand||'Belum terdata' %></strong><small><%= item.model||'Belum terdata' %></small></td>
   <td><%= item.placement||'Belum terdata' %></td>
   <td><span class="chip <%= occStatusTone(item.availability) %>"><%= item.availability||'To Check' %></span><small><%= item.condition||'To Check' %></small></td>
-  <td><% if(photoUrl){ %><a class="table-action" href="<%= photoUrl %>" aria-label="Dokumentasi <%= item.name %> <%= item.asset_code||'' %>"><img class="occ-photo-thumb" src="<%= url('occ-photo',{id:item.id,index:0}) %>" alt="" width="96" height="64" loading="lazy"><span>Lihat <%= item.photo_count %> foto</span></a><% }else{ %><span class="muted">Foto belum tersedia</span><% } %></td>
-  <% if(canEditData){ %><td><a class="subtle-button small" href="<%= url('occ-form',{kind:'asset',id:item.id}) %>" aria-label="Edit <%= item.name %> <%= item.asset_code||'' %>">Edit</a></td><% } %>
+  <td><% if(photoUrl){ %><a class="table-action" href="<%= photoUrl %>" aria-label="Dokumentasi <%= item.name %> <%= item.asset_code||'' %>"><% if(user){ %><img class="occ-photo-thumb" src="<%= url('occ-photo',{id:item.id,index:0}) %>" alt="" width="96" height="64" loading="lazy"><% } %><span>Lihat <%= item.photo_count %> foto</span></a><% }else{ %><span class="muted">Foto belum tersedia</span><% } %></td>
+  <% if(showDataActions){ %><td><a class="subtle-button small" href="<%= url('occ-form',{kind:'asset',id:item.id}) %>" aria-label="Edit <%= item.name %> <%= item.asset_code||'' %>">Edit</a></td><% } %>
  </tr><% } %></tbody>
 </table><% if(!occAssets.length){ %><div class="empty-state"><h3>Inventory tidak ditemukan</h3><p>Ubah kata pencarian atau tambahkan inventory baru jika belum terdata.</p></div><% } %></div></div>

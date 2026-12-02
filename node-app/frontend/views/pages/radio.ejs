@@ -5,7 +5,7 @@
 ]; %>
 <section class="radio-workspace" id="radio-workspace" aria-label="Radio Operations"
   data-csrf="<%= csrf %>" data-edit="<%= canEditData %>" data-provider="<%= radioConfigured %>"
-  data-user="<%= user.name %>" data-user-id="<%= user.id %>" data-upload-limit="<%= radioUploadLimit %>" data-sample="<%= asset('audio/radio-sample-id.mp3') %>">
+  data-user="<%= user?.name||'Pengunjung' %>" data-user-id="<%= user?.id||'guest' %>" data-upload-limit="<%= radioUploadLimit %>" data-sample="<%= asset('audio/radio-sample-id.mp3') %>">
   <header class="radio-mobile-header">
     <button type="button" class="r-button soft" data-drawer="open" aria-label="Buka menu radio" aria-controls="radio-nav" aria-expanded="false" data-icon="menu"></button>
     <span class="r-brand"><img src="<%= asset('radio-logo.svg') %>" alt="DH" width="96" height="38"><small>Radio</small></span>
@@ -15,19 +15,19 @@
       <div class="r-brand"><img src="<%= asset('radio-logo.svg') %>" width="96" height="38" alt="DH"><small>Radio Operations</small></div>
       <button type="button" class="r-button soft r-close" data-drawer="close" data-icon="close">Tutup</button>
       <p class="r-nav-label">OPERATIONS</p>
-      <div class="r-drawer-context"><strong>CONTROL ROOM</strong><span><%= user.name %></span></div>
+      <div class="r-drawer-context"><strong>CONTROL ROOM</strong><span><%= user?.name||'Pengunjung' %></span></div>
       <nav class="r-nav-links" aria-label="Halaman radio">
         <% for(const [key,label,,icon] of menu){ %><button type="button" class="r-nav-item" data-page="<%= key %>" data-icon="<%= icon %>"><%= label %></button><% } %>
       </nav>
       <div class="r-nav-foot">
         <p class="r-nav-label">CONTROL ROOM</p>
         <span class="r-badge warning">Gateway belum terhubung</span>
-        <p class="r-account"><%= user.name %> · <%= canEditData ? 'Dispatcher' : 'Lihat data' %></p>
+        <p class="r-account"><%= user?.name||'Pengunjung' %> · <%= canEditData ? 'Dispatcher' : 'Lihat data' %></p>
         <a href="<%= url('dashboard') %>" class="r-button" data-icon="left">Kembali ke DHOCC</a>
-        <form id="radio-logout" method="post" action="<%= url('logout') %>">
+        <% if(user){ %><form id="radio-logout" method="post" action="<%= url('logout') %>">
           <input type="hidden" name="csrf" value="<%= csrf %>">
           <button type="button" class="r-button soft" data-action="logout" data-icon="logout">Keluar</button>
-        </form>
+        </form><% }else{ %><a href="<%= url('login') %>" class="r-button soft">Masuk</a><% } %>
       </div>
     </aside>
     <div class="r-shade" data-drawer="close" hidden></div>

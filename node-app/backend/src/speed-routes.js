@@ -55,7 +55,7 @@ export function speedRoutes(app,view,url,upload) {
   catch(error){if(!error.status)throw error;res.status(error.status);return view(req,res,'speed-form',{label:'Periksa Rekap Speed',speedPage:'speed-form',speedUnits:await repo.units(),row:Object.fromEntries(['unit','work_date','version','total_count','moving_count','speed_sum','max_speed'].map(k=>[k,typeof req.body[k]==='string'?req.body[k]:''])),errorMessage:error.message});}
  });
  app.get('/speed-export',async(req,res)=>{
-  const repo=new SpeedRepository(req.db,req.user.id),filters=speedFilters(req.query),kind=choice(req.query,'kind',['daily','monthly','units'],'daily'),format=choice(req.query,'format',['xlsx','csv'],'xlsx');
+  const repo=new SpeedRepository(req.db,req.user?.id),filters=speedFilters(req.query),kind=choice(req.query,'kind',['daily','monthly','units'],'daily'),format=choice(req.query,'format',['xlsx','csv'],'xlsx');
   const output=await speedExport(repo,filters,kind),filename=`DHOCC_Speed_${kind}_${filters.from||'awal'}_${filters.to||'akhir'}.${format}`;
   res.attachment(filename).type(format==='csv'?'text/csv; charset=utf-8':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(format==='csv'?csv(output.csvRows):output.bytes);
  });

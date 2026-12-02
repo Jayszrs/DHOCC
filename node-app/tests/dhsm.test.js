@@ -105,7 +105,7 @@ test('DHSM weekly imports deduplicate, retain snapshots, filter/export all resul
   assert.equal((await get('/dhsm-dashboard?site=none')).status,200);
   const before=(await repo.imports()).length;const bad=await post().field('csrf',editor.csrf).attach('spreadsheet',reportWorkbook([{name:'Wrong',rows:[['Wrong'],['No tickets']]}]),'bad.xlsx');assert.equal(bad.status,422,bad.text);assert.equal((await repo.imports()).length,before);
   const guest=request(app),anonymous=await guest.get('/dhsm-dashboard?'+query);
-  assert.equal(anonymous.status,200);assert.match(anonymous.text,/data-dhsm-total>2</);assert.doesNotMatch(anonymous.text,/href="\/dhsm-(import|export)/);
+  assert.equal(anonymous.status,200);assert.match(anonymous.text,/data-dhsm-total>2</);assert.match(anonymous.text,/href="\/dhsm-import"/);assert.match(anonymous.text,/href="\/dhsm-export/);
   assert.doesNotMatch(anonymous.text,/name="report"|class="dhsm-history"|weekly\.xlsx/);
   assert.equal((await guest.get(uploaded.headers.location)).status,403);
   const ticketIds=html=>[...html.matchAll(/data-dhsm-ticket="([^"]+)"/g)].map(match=>match[1]);

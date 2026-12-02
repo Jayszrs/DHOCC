@@ -5,7 +5,7 @@ const ticketGroup=dhsm.ticketGroup;
 const ticketLink=(changes={})=>dhsmLink({tickets:ticketGroup||undefined,...changes})+'#dhsm-tickets';
 const ticketCurrent=group=>ticketGroup===group?'aria-current="true"':'';
 %>
-<header class="dhsm-page-heading"><div><h1>Dashboard DHSM</h1><p>Laporan ticketing · IT Shared Service</p></div><div class="dhsm-actions"><% if(user) { %><a class="subtle-button" href="<%= url('dhsm-export',dhsmFilters) %>"><%- include('../dhsm-icon',{icon:'download'}) %>Ekspor Excel</a><% } %><% if(canManageDhsm){ %><a class="btn primary" href="<%= url('dhsm-import') %>"><%- include('../dhsm-icon',{icon:'upload'}) %>Impor laporan mingguan</a><% } %></div></header>
+<header class="dhsm-page-heading"><div><h1>Dashboard DHSM</h1><p>Laporan ticketing · IT Shared Service</p></div><div class="dhsm-actions"><a class="subtle-button" href="<%= url('dhsm-export',dhsmFilters) %>"><%- include('../dhsm-icon',{icon:'download'}) %>Ekspor Excel</a><% if(canManageDhsm||!user){ %><a class="btn primary" href="<%= url('dhsm-import') %>"><%- include('../dhsm-icon',{icon:'upload'}) %>Impor laporan mingguan</a><% } %></div></header>
 <form class="dhsm-filters dhsm-filter-ribbon" method="get" action="<%= url('dhsm-dashboard') %>" data-auto-filter>
 <div class="dhsm-date-controls <%= canManageDhsm?'':'dhsm-date-controls-dates' %>"><% if(canManageDhsm){ %><label class="dhsm-report-control">Laporan<select name="report"><option value="">Gabungan · tiket unik</option><% for(const report of imports){ %><option value="<%= report.id %>" <%= dhsmFilters.report===report.id?'selected':'' %>><%= dateId(report.report_date,true) %> · <%= report.filename %></option><% } %></select></label><% } %><label>Tanggal mulai<input type="date" name="from" value="<%= dhsmFilters.from %>"></label><label>Tanggal akhir<input type="date" name="to" value="<%= dhsmFilters.to %>"></label><a class="dhsm-reset" href="<%= url('dhsm-dashboard') %>">Reset filter</a></div>
 <details class="dhsm-extra-filters" <%= ['site','status','category','priority','search'].some(k=>dhsmFilters[k])?'open':'' %>><summary><%- include('../dhsm-icon',{icon:'filter'}) %>Site, status &amp; kategori<span><%= ['site','status','category','priority','search'].filter(k=>dhsmFilters[k]).length||'Semua data' %></span></summary><div class="dhsm-extra-grid">
@@ -64,7 +64,7 @@ const ticketCurrent=group=>ticketGroup===group?'aria-current="true"':'';
   </div>
   <div class="dhsm-ticket-actions">
     <% if(ticketGroup){ %><a href="<%= dhsmLink({}) %>#dhsm-metrics">Kembali ke ringkasan</a><% } %>
-    <% if(user){ %><a href="<%= url('dhsm-export',{...dhsmFilters,tickets:ticketGroup||undefined}) %>">Ekspor hasil tiket</a><% } %>
+    <a href="<%= url('dhsm-export',{...dhsmFilters,tickets:ticketGroup||undefined}) %>">Ekspor hasil tiket</a>
   </div>
 </header>
 <% if(ticketGroup&&dhsm.ticketSites.length){ %>

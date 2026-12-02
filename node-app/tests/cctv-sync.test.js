@@ -38,7 +38,7 @@ test('CCTV pages refresh the source and retain manual reports and the last valid
     const syncCctv = createCctvSheetSync({ fetchSheet, now: () => now });
     const app = createApp({ db, syncCctv });
     const user = request.agent(app);
-    assert.equal((await request(app).get('/cctv-sync-status')).status, 303);
+    assert.equal((await request(app).post('/cctv-sync-status')).status, 303);
     assert.equal(downloads, 0);
     const setup = await user.get('/setup');
     const csrf = setup.text.match(/name="csrf" value="([a-f0-9]{64})"/)[1];
@@ -47,7 +47,8 @@ test('CCTV pages refresh the source and retain manual reports and the last valid
       csrf, name: 'CCTV Sync', username: 'cctv.sync', password, password_confirmation: password,
     });
     assert.equal(created.status, 303);
-    const page = await user.get('/occ-cctv');
+    const viewer = request(app);
+    const page = await viewer.get('/occ-cctv');
     assert.equal(page.status, 200, page.text);
     const initial = page.text.match(/data-cctv-sync-revision="([a-f0-9]{64})"/)[1];
     assert.equal(downloads, 1);
@@ -56,7 +57,7 @@ test('CCTV pages refresh the source and retain manual reports and the last valid
     await repo.save({ site: 'HO', work_date: day, version: '1', total_count: '8', remarks: 'Input website' });
 
     bytes = workbook({ secondDay: true, removeBcp: true, remark: 'ACP-PIT-1 dan ACP-PIT-2' });
-    assert.equal((await user.get('/cctv-sync-status')).body.revision, initial);
+    assert.equal((await viewer.get('/cctv-sync-status')).body.revision, initial);
     now += 60_001;
     const polls = await Promise.all([user.get('/cctv-sync-status'), user.get('/cctv-sync-status')]);
     const updated = polls[0].body.revision;

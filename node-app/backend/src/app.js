@@ -24,7 +24,13 @@ import * as validation from './validation.js';
 import { HEADERS,readSpreadsheet,exportRows,xlsx,csv } from './spreadsheet.js';
 
 const ROOT=fileURLToPath(new URL('../../',import.meta.url));
-const publicReadPaths=new Set(['/','/dashboard','/speed-dashboard','/speed-map-data','/dhsm-dashboard']);
+const publicDashboardPaths=new Set(['/','/dashboard','/speed-dashboard','/speed-map-data','/dhsm-dashboard']);
+const publicReadPaths=new Set([
+  ...publicDashboardPaths,'/lineup','/detail','/master','/operator-form',
+  '/speed-daily','/speed-monthly','/speed-units','/speed-unit','/speed-export',
+  '/occ-dashboard','/occ-cctv','/occ-availability','/occ-assets','/occ-documentation','/occ-export',
+  '/cctv-sync-status','/cctv-export','/radio','/radio/template',
+]);
 const pages=['lineup','dashboard','detail','lineup-form','master','operator-form','import','audit','profile','accounts','account-reset','account-edit'];
 const actions=['lineup-save','lineup-delete','operator-save','operator-delete','profile-save','account-create','logout','import'];
 const titles={'lineup':'DH Line Up',dashboard:'Dashboard',detail:'Detail Unit','lineup-form':'Form Line Up',master:'Operator','operator-form':'Form Operator',dokumentasi:'Dokumentasi',import:'Impor Data',audit:'Riwayat Perubahan',profile:'Profil Saya',accounts:'Kelola Akun','account-reset':'Reset Password Akun','account-edit':'Edit Profil & Role',login:'Login',setup:'Buat Akun Pertama','forgot-password':'Lupa Password','reset-password':'Password Baru',error:'Kesalahan'};
@@ -63,15 +69,18 @@ export function createApp({ db:providedDb, storage:providedStorage, mailer:provi
   app.use(async(req,res,next)=>{
     Object.assign(req,await getServices());
     const route=req.path.toLowerCase().replace(/\/$/,'')||'/';
-    req.publicRead=(req.method==='GET'||req.method==='HEAD')&&publicReadPaths.has(route);
+    const publicView=route==='/operator-form'?Boolean(req.query.id):route!=='/speed-unit'||String(req.query.tab||'').trim()!=='gps';
+    req.publicRead=(req.method==='GET'||req.method==='HEAD')&&publicReadPaths.has(route)&&publicView;
     await req.auth.session(req,res,!req.publicRead);
-    if(req.publicRead&&req.user?.must_change_password) req.user=null;
+    req.passwordChangeRequired=Boolean(req.user?.must_change_password);
+    if(req.publicRead&&publicDashboardPaths.has(route)&&req.passwordChangeRequired) req.user=null;
     next();
   });
   const view=async(req,res,page,data={})=>{
     const flash=req.session&&(req.user||!req.publicRead)?await req.auth.takeFlash(req):null;
     if(['lineup-form','operator-form'].includes(page)) {data.equipmentCatalog=await equipmentOptions(req.db);if(data.row&&!data.row.equipment_kind){const suggestion=suggestedKind(data.row.unit);const available=data.equipmentCatalog.kind.find(value=>value.toLocaleLowerCase('id-ID')===suggestion.toLocaleLowerCase('id-ID'));if(available)data.row.equipment_kind=available;}}
     const locals={page,label:titles[page],user:req.user,publicRead:req.publicRead,canEditData:canEditData(req.user),canManageDhsm:canManageDhsm(req.user),csrf:req.session?.csrf,flash,errorMessage:'',retryAfter:0,recoverySettings:{},mailReady:req.mail.ready,values:{},row:{},rows:[],filters:{},total:0,accounts:[],title:'',message:'',activationRequired:production,speedPage:'',occPage:'',storageMode:req.storage.client?'signed':'local',url,asset,dateId,status,chipTone,evidenceUrl,avatarUrl,ROLE,accountVersion,...validation,...data};
+    locals.showDataActions=locals.canEditData||(!req.user&&req.publicRead&&!req.passwordChangeRequired);
     locals.cctvSync=req.cctvSync;
     const html=ejs.render(templates['layout.ejs'],locals,{filename:'fleetsync/layout.ejs',cache:production,includer(name){
       const key=name.replace(/^(\.\.\/)+/,'').replace(/\.ejs$/,'')+'.ejs';
@@ -83,7 +92,7 @@ export function createApp({ db:providedDb, storage:providedStorage, mailer:provi
   app.get('/',(req,res)=>res.redirect(303,url(req.user?'lineup':'dashboard')));
   app.use(async(req,res,next)=>{
     req.repo=new Repository(req.db,req.user?.id);
-    if(req.publicRead) return next();
+    if(req.publicRead&&!req.user?.must_change_password) return next();
     const page=req.path.slice(1);
     if(await req.auth.needsSetup()) { if(page!=='setup') return res.redirect(303,url('setup')); }
     else if(page==='setup') return res.redirect(303,url(req.user?'lineup':'login'));
@@ -208,7 +217,7 @@ export function createApp({ db:providedDb, storage:providedStorage, mailer:provi
   app.get('/dokumentasi',(_req,res)=>res.redirect(303,url('lineup')));
   speedRoutes(app,view,url,upload);
   app.get(['/occ-cctv','/occ-dashboard','/cctv-export','/cctv-report-form','/cctv-report-data','/cctv-sync-status'],async(req,_res,next)=>{
-    if(syncCctv && req.user) req.cctvSync=await syncCctv(req.db);
+    if(syncCctv) req.cctvSync=await syncCctv(req.db);
     next();
   });
   app.get('/cctv-sync-status',(req,res)=>res.json({revision:req.cctvSync?.revision||''}));
@@ -220,7 +229,7 @@ export function createApp({ db:providedDb, storage:providedStorage, mailer:provi
   app.get('/dh-3d-preview.html',(_req,res)=>res.redirect(303,url('3d-preview')));
   for(const page of pages) app.get('/'+page,async(req,res)=>{
     const filters=validation.filters(req.query),data={filters};
-    if(page==='lineup') {data.rows=await req.repo.lineups(filters);data.total=Number((await one(req.db,'SELECT count(*) AS n FROM fleetsync.lineups')).n);}
+    if(page==='lineup') {data.rows=await req.repo.lineups(filters,{guest:!req.user});data.total=Number((await one(req.db,'SELECT count(*) AS n FROM fleetsync.lineups')).n);}
     if(page==='dashboard') {
       data.historyRows=await req.repo.lineups({site:filters.site,shift:filters.shift});
       filters.work_date=filters.work_date||validation.date(req.query,'scene_date',false)||'';
@@ -229,7 +238,7 @@ export function createApp({ db:providedDb, storage:providedStorage, mailer:provi
       data.lineupSceneData=lineupFleet(data.historyRows,data.lineupSceneDate,url);
     }
     if(page==='import')data.importShift=filters.shift==='All'?'Belum ditentukan':filters.shift;
-    if(page==='master') data.rows=await req.repo.operators(filters);
+    if(page==='master') data.rows=await req.repo.operators(filters,{guest:!req.user});
     if(page==='detail') data.row=await req.repo.lineup(validation.text(req.query,'id',80,true));
     if(page==='lineup-form'){data.row=req.query.id?await req.repo.lineup(validation.text(req.query,'id',80,true)):validation.blankLineup();if(!req.query.id){data.row.site=filters.site;data.row.work_date=filters.work_date||data.row.work_date;data.row.shift=filters.shift==='All'?data.row.shift:filters.shift;}}
     if(page==='operator-form') data.row=req.query.id?await req.repo.operator(validation.recordId(req.query,'id',true)):{id:'',version:0,site:'BCP',name:'',nik:'',unit:'',equipment:'',last_date:new Date().toISOString().slice(0,10)};

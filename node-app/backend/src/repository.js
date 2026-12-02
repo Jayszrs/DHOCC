@@ -6,15 +6,21 @@ import { HttpError } from './validation.js';
 const fields = ['site','work_date','shift','type_category','unit','equipment','equipment_kind','operator_name','nik','dh','mine','ftw','source_status','note','proof_ftw','proof_mine'];
 export class Repository {
   constructor(db, actor) { this.db = db; this.actor = actor; }
-  async lineups(filters = {}) {
+  async lineups(filters = {}, { guest = false } = {}) {
     const terms = [], values = [];
     for (const key of ['site','work_date','shift','type_category']) if (filters[key] && filters[key] !== 'All') { values.push(filters[key]); terms.push(`${key}=$${values.length}`); }
-    if (filters.search) { values.push(`%${filters.search}%`); terms.push(`concat_ws(' ',unit,equipment,equipment_kind,operator_name,nik,note,work_date::text) ILIKE $${values.length}`); }
+    if (filters.search) {
+      values.push(`%${filters.search}%`);
+      terms.push(`concat_ws(' ',unit,equipment,equipment_kind,operator_name,${guest?'':'nik,note,'}work_date::text) ILIKE $${values.length}`);
+    }
     const dateDirection=filters.date_order==='newest'?'DESC':'ASC';
     return (await this.db.query(`SELECT * FROM fleetsync.lineups ${terms.length ? 'WHERE '+terms.join(' AND ') : ''} ORDER BY work_date ${dateDirection},unit,id`, values)).rows;
   }
   async lineup(id) { return await one(this.db, 'SELECT * FROM fleetsync.lineups WHERE id=$1', [id]) || Promise.reject(new HttpError(404, 'Data Line Up tidak ditemukan.')); }
-  async operators(filters = {}) { return (await this.db.query("SELECT * FROM fleetsync.operators WHERE site=$1 AND concat_ws(' ',name,nik,unit,equipment,equipment_kind) ILIKE $2 ORDER BY name,id", [filters.site || 'BCP', `%${filters.search || ''}%`])).rows; }
+  async operators(filters = {}, { guest = false } = {}) {
+    const columns = guest ? 'name,unit,equipment,equipment_kind' : 'name,nik,unit,equipment,equipment_kind';
+    return (await this.db.query(`SELECT * FROM fleetsync.operators WHERE site=$1 AND concat_ws(' ',${columns}) ILIKE $2 ORDER BY name,id`, [filters.site || 'BCP', `%${filters.search || ''}%`])).rows;
+  }
   async operator(id) { return await one(this.db, 'SELECT * FROM fleetsync.operators WHERE id=$1', [id]) || Promise.reject(new HttpError(404, 'Operator tidak ditemukan.')); }
   async syncOperator(db, row) {
     if (!row.nik) return;

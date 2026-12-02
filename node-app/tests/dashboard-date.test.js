@@ -1,4 +1,4 @@
-﻿import test from'node:test';import assert from'node:assert/strict';import request from'supertest';import{createHash}from'node:crypto';import{database,initialize}from'../backend/src/db.js';import{createApp}from'../backend/src/app.js';import{assetVersion}from'../frontend/views.generated.js';import{readFile}from'node:fs/promises';
+import test from'node:test';import assert from'node:assert/strict';import request from'supertest';import{createHash}from'node:crypto';import{database,initialize}from'../backend/src/db.js';import{createApp}from'../backend/src/app.js';import{assetVersion}from'../frontend/views.generated.js';import{readFile}from'node:fs/promises';
 const values=html=>[...html.matchAll(/<article class="kpi [^"]+">[\s\S]*?<strong>(\d+)<\/strong>/g)].map(m=>Number(m[1]));
 const periodValues=html=>[...html.matchAll(/<article class="period period-[^"]+">[\s\S]*?<div class="period-body"><strong>(\d+)/g)].map(m=>Number(m[1]));
 test('dashboard date applies to metric cards, driver scene and period cutoff without including future rows',async()=>{
@@ -9,8 +9,8 @@ test('dashboard date applies to metric cards, driver scene and period cutoff wit
  const chosen=await get('/dashboard?site=BCP&work_date=2026-10-23');assert.equal(chosen.status,200,chosen.text.slice(-600));assert.deepEqual(values(chosen.text),[1,0,1,0]);assert.deepEqual(periodValues(chosen.text),[1,2,2,2]);const scene=JSON.parse(chosen.text.match(/<script type="application\/json" data-scene-data>(.*?)<\/script>/s)[1]);assert.equal(scene.date,'2026-10-23');assert.deepEqual(scene.items.map(i=>i.unit),['DT2']);assert.match(chosen.text,/Terdata di Mine Dispatch/);assert.match(chosen.text,/Tanggal laporan/);
  const guest=request(app),publicPage=await guest.get('/dashboard?site=BCP&work_date=2026-10-23');
  assert.equal(publicPage.status,200);assert.deepEqual(values(publicPage.text),[1,0,1,0]);assert.equal(publicPage.headers['set-cookie'],undefined);
- assert.match(publicPage.text,/href="\/speed-dashboard"/);assert.match(publicPage.text,/href="\/dhsm-dashboard"/);assert.doesNotMatch(publicPage.text,/href="\/accounts"/);
- assert.equal((await guest.get('/')).headers.location,'/dashboard');assert.equal((await guest.get('/lineup')).headers.location,'/login');
+ assert.match(publicPage.text,/href="\/speed-dashboard"/);assert.match(publicPage.text,/href="\/dhsm-dashboard"/);assert.match(publicPage.text,/href="\/accounts"/);
+ assert.equal((await guest.get('/')).headers.location,'/dashboard');assert.equal((await guest.get('/lineup')).status,200);
  assert.equal((await guest.post('/lineup-save')).headers.location,'/login');
  await db.query('UPDATE fleetsync.users SET must_change_password=true WHERE id=1');
  const temporary=await get('/dashboard');assert.equal(temporary.status,200);assert.doesNotMatch(temporary.text,/Input Line Up/);
