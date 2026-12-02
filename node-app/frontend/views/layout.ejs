@@ -12,6 +12,7 @@
 <% if(occPage==='occ-form'){ %><script type="module" src="<%= asset('js/occ-asset-form.js') %>"></script><% } %>
 <% if(page==='cctv'||occPage==='occ-availability'){ %><script type="module" src="<%= asset('js/visual-controls.js') %>"></script><% } %>
 <% if(page==='cctv-form'){ %><script type="module" src="<%= asset('js/cctv-form.js') %>"></script><% } %>
+<% if(cctvSync&&(page==='cctv'||occPage==='occ-dashboard')){ %><script type="module" src="<%= asset('js/cctv-sync.js') %>" data-cctv-sync-revision="<%= cctvSync.revision %>"></script><% } %>
 <% if(speedPage==='speed-dashboard') { %><link rel="stylesheet" href="<%= asset('js/vendor/leaflet/leaflet.css') %>"><link rel="stylesheet" href="<%= asset('css/fleet-map.css') %>"><script type="module" src="<%= asset('js/fleet-map.js') %>"></script><% } %>
 <% if(speedPage==='speed-unit') { %><link rel="stylesheet" href="<%= asset('css/unit-showcase.css') %>"><script type="module" src="<%= asset('js/unit-showcase.js') %>"></script><% } %>
 <% if(page==='dashboard'||speedPage==='speed-dashboard'||occPage==='occ-dashboard') { %><script type="module" src="<%= asset('js/fleet-scene.js') %>"></script><script src="<%= asset('js/fleet-explorer.js') %>" defer></script><script type="module" src="<%= asset('js/visual-controls.js') %>"></script><% } %>

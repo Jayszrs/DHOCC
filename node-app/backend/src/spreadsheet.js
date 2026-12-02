@@ -25,7 +25,7 @@ function nodeText(value) {
   return array(value.r).map(nodeText).join('');
 }
 function columnIndex(reference) { let index=0; for(const c of reference.replace(/\d/g,'')) index=index*26+c.charCodeAt(0)-64; return index-1; }
-function document(buffer,extension,{allSheets=false,maxRows=5030}={}) {
+function document(buffer,extension,{allSheets=false,maxRows=5030,sheetName}={}) {
   if (buffer.length>10*1024*1024) throw new HttpError(422,'Maksimal ukuran file 10 MB.');
   if (extension==='csv') {
     let content;
@@ -50,7 +50,8 @@ function document(buffer,extension,{allSheets=false,maxRows=5030}={}) {
   const workbook=parseXml(files['xl/workbook.xml']).workbook;
   const relationships=array(parseXml(files['xl/_rels/workbook.xml.rels']).Relationships?.Relationship);
   const shared=files['xl/sharedStrings.xml']?array(parseXml(files['xl/sharedStrings.xml']).sst?.si).map(nodeText):[];
-  const selected=allSheets?array(workbook.sheets?.sheet):array(workbook.sheets?.sheet).slice(0,1),sheets=[];let rowCount=0;
+  const available=array(workbook.sheets?.sheet);
+  const selected=sheetName?available.filter(sheet=>sheet['@_name']===sheetName):allSheets?available:available.slice(0,1),sheets=[];let rowCount=0;
   if(selected.length>200)throw new HttpError(422,'Maksimal 200 sheet per impor.');
   for(const sheet of selected){
   const rel=relationships.find(r=>r['@_Id']===sheet?.['@_id']);
@@ -72,8 +73,8 @@ function document(buffer,extension,{allSheets=false,maxRows=5030}={}) {
   }
   return {rows:sheets[0]?.rows||[],sheets,date1904:['1','true'].includes(String(workbook.workbookPr?.['@_date1904']))};
 }
-export function readSpreadsheetTables(buffer,extension,{allSheets=true,maxRows=200030}={}) {
-  try{return document(buffer,extension,{allSheets,maxRows});}
+export function readSpreadsheetTables(buffer,extension,{allSheets=true,maxRows=200030,sheetName}={}) {
+  try{return document(buffer,extension,{allSheets,maxRows,sheetName});}
   catch(error){if(error instanceof HttpError)throw error;throw new HttpError(422,'File tidak dapat dibaca. Gunakan XLSX atau CSV yang valid.');}
 }
 export function readSpreadsheet(buffer,extension,{fallbackShift='Belum ditentukan'}={}) {
