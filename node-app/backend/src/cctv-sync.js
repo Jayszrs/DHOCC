@@ -1,12 +1,11 @@
 import { CCTV_SITES, CCTV_SOURCE_ID, cctvSourceDate, parseCctvSource } from './cctv.js';
-import { audit, one } from './db.js';
+import { audit } from './db.js';
+import { createSheetSync, downloadSheet } from './sheet-sync.js';
 import { readSpreadsheetTables } from './spreadsheet.js';
 
 const SHEET = 'Sheet1';
 const SETTINGS_KEY = 'cctv_sheet_sync';
 const EXPORT_URL = 'https://docs.google.com/spreadsheets/d/' + CCTV_SOURCE_ID + '/export?format=xlsx';
-const REFRESH_MS = 60_000;
-const MAX_EXPORT_BYTES = 10 * 1024 * 1024;
 
 function sheetDate(value, date1904) {
   if (!/^\d{1,5}(?:\.0+)?$/.test(value)) return cctvSourceDate(value);
@@ -55,21 +54,6 @@ export function readLiveCctvSheet(bytes, options) {
   return parsed;
 }
 
-async function downloadSheet(fetchSheet) {
-  const response = await fetchSheet(EXPORT_URL, { signal: AbortSignal.timeout(8000), cache: 'no-store' });
-  if (!response.ok || !response.headers.get('content-type')?.includes('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')) {
-    throw new Error('Ekspor Google Sheets tidak tersedia.');
-  }
-  const chunks = [];
-  let size = 0;
-  for await (const chunk of response.body) {
-    size += chunk.length;
-    if (size > MAX_EXPORT_BYTES) throw new Error('Ekspor CCTV melebihi 10 MB.');
-    chunks.push(chunk);
-  }
-  return Buffer.concat(chunks, size);
-}
-
 async function syncReports(tx, parsed) {
   const records = JSON.stringify(parsed.rows);
   const saved = await tx.query(`
@@ -110,40 +94,12 @@ async function syncReports(tx, parsed) {
   }
 }
 
-async function saveRevision(db, parsed, checkedAt) {
-  return db.transaction(async tx => {
-    await tx.query("INSERT INTO fleetsync.app_settings (setting_key, setting_value) VALUES ($1, '{}') ON CONFLICT DO NOTHING", [SETTINGS_KEY]);
-    const state = JSON.parse((await one(tx, 'SELECT setting_value FROM fleetsync.app_settings WHERE setting_key=$1 FOR UPDATE', [SETTINGS_KEY])).setting_value);
-    if (state.checkedAt >= checkedAt) return state;
-    if (state.revision !== parsed.revision) await syncReports(tx, parsed);
-    const next = { revision: parsed.revision, checkedAt };
-    await tx.query('UPDATE fleetsync.app_settings SET setting_value=$2 WHERE setting_key=$1', [SETTINGS_KEY, JSON.stringify(next)]);
-    return next;
-  });
-}
-
 export function createCctvSheetSync({ fetchSheet = fetch, now = Date.now } = {}) {
-  let inflight;
-  let lastAttempt;
-  let state = { revision: '', checkedAt: 0 };
-  return async db => {
-    if (inflight) return inflight;
-    const checkedAt = now();
-    if (checkedAt - Math.max(lastAttempt ?? -Infinity, state.checkedAt) < REFRESH_MS) return state;
-    lastAttempt = checkedAt;
-    inflight = (async () => {
-      try {
-        const previous = await one(db, 'SELECT setting_value FROM fleetsync.app_settings WHERE setting_key=$1', [SETTINGS_KEY]);
-        if (previous) state = JSON.parse(previous.setting_value);
-        if (checkedAt - state.checkedAt < REFRESH_MS) return state;
-        const parsed = readLiveCctvSheet(await downloadSheet(fetchSheet));
-        state = await saveRevision(db, parsed, checkedAt);
-      } catch (error) {
-        console.warn('Sinkronisasi CCTV gagal:', error.code || error.message);
-      }
-      return state;
-    })();
-    try { return await inflight; }
-    finally { inflight = undefined; }
-  };
+  return createSheetSync({
+    key: SETTINGS_KEY,
+    label: 'CCTV',
+    now,
+    load: async () => readLiveCctvSheet(await downloadSheet(fetchSheet, EXPORT_URL, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')),
+    save: syncReports,
+  });
 }

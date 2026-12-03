@@ -15,6 +15,7 @@ import { speedRoutes } from './speed-routes.js';
 import {lineupFleet} from './fleet-data.js';
 import {cctvRoutes} from './cctv-routes.js';
 import {createCctvSheetSync} from './cctv-sync.js';
+import {createInventorySheetSync} from './inventory-sync.js';
 import {occRoutes} from './occ-routes.js';
 import {dhsmRoutes} from './dhsm-routes.js';
 import {radioRoutes} from './radio-routes.js';
@@ -29,7 +30,7 @@ const publicReadPaths=new Set([
   ...publicDashboardPaths,'/lineup','/detail','/master','/operator-form',
   '/speed-daily','/speed-monthly','/speed-units','/speed-unit','/speed-export',
   '/occ-dashboard','/occ-cctv','/occ-availability','/occ-assets','/occ-documentation','/occ-export',
-  '/cctv-sync-status','/cctv-export','/radio','/radio/template',
+  '/cctv-sync-status','/inventory-sync-status','/cctv-export','/radio','/radio/template',
 ]);
 const pages=['lineup','dashboard','detail','lineup-form','master','operator-form','import','audit','profile','accounts','account-reset','account-edit'];
 const actions=['lineup-save','lineup-delete','operator-save','operator-delete','profile-save','account-create','logout','import'];
@@ -43,7 +44,7 @@ const evidenceUrl=name=>url('media',{path:name});
 const avatarUrl=user=>url('avatar',{id:user.id,v:user.profile_photo?.split('/').at(-1)||''});
 const upload=multer({storage:multer.memoryStorage(),limits:{fileSize:10*1024*1024,files:2,fields:40,fieldSize:30000}}).fields([{name:'proof_ftw',maxCount:1},{name:'proof_mine',maxCount:1},{name:'profile_photo',maxCount:1},{name:'spreadsheet',maxCount:1}]);
 
-export function createApp({ db:providedDb, storage:providedStorage, mailer:providedMailer, production=Boolean(process.env.VERCEL), activationHash=process.env.BOOTSTRAP_CODE_HASH || '', syncCctv=providedDb?null:createCctvSheetSync() }={}, app=express()) {
+export function createApp({ db:providedDb, storage:providedStorage, mailer:providedMailer, production=Boolean(process.env.VERCEL), activationHash=process.env.BOOTSTRAP_CODE_HASH || '', syncCctv=providedDb?null:createCctvSheetSync(), syncInventory=providedDb?null:createInventorySheetSync() }={}, app=express()) {
   app.disable('x-powered-by');app.set('trust proxy',production?1:false);app.set('views',path.join(ROOT,'frontend/views'));app.set('view engine','ejs');
   const pagePolicy="default-src 'self'; img-src 'self' blob: data: https://*.supabase.co https://services.arcgisonline.com https://server.arcgisonline.com https://tile.openstreetmap.org; connect-src 'self' blob: https://*.supabase.co; style-src 'self' 'unsafe-inline'; script-src 'self'; media-src 'self' blob: https://*.supabase.co; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
   const radioWorkerPolicy="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://huggingface.co https://*.huggingface.co https://*.hf.co";
@@ -82,6 +83,7 @@ export function createApp({ db:providedDb, storage:providedStorage, mailer:provi
     const locals={page,label:titles[page],user:req.user,publicRead:req.publicRead,canEditData:canEditData(req.user),canManageDhsm:canManageDhsm(req.user),csrf:req.session?.csrf,flash,errorMessage:'',retryAfter:0,recoverySettings:{},mailReady:req.mail.ready,values:{},row:{},rows:[],filters:{},total:0,accounts:[],title:'',message:'',activationRequired:production,speedPage:'',occPage:'',storageMode:req.storage.client?'signed':'local',url,asset,dateId,status,chipTone,evidenceUrl,avatarUrl,ROLE,accountVersion,...validation,...data};
     locals.showDataActions=locals.canEditData||(!req.user&&req.publicRead&&!req.passwordChangeRequired);
     locals.cctvSync=req.cctvSync;
+    locals.inventorySync=req.inventorySync;
     const html=ejs.render(templates['layout.ejs'],locals,{filename:'fleetsync/layout.ejs',cache:production,includer(name){
       const key=name.replace(/^(\.\.\/)+/,'').replace(/\.ejs$/,'')+'.ejs';
       if(!Object.hasOwn(templates,key)) throw new Error('Template tidak ditemukan.');
@@ -216,11 +218,24 @@ export function createApp({ db:providedDb, storage:providedStorage, mailer:provi
   });
   app.get('/dokumentasi',(_req,res)=>res.redirect(303,url('lineup')));
   speedRoutes(app,view,url,upload);
-  app.get(['/occ-cctv','/occ-dashboard','/cctv-export','/cctv-report-form','/cctv-report-data','/cctv-sync-status'],async(req,_res,next)=>{
+  app.get(['/occ-cctv','/cctv-export','/cctv-report-form','/cctv-report-data','/cctv-sync-status'],async(req,_res,next)=>{
     if(syncCctv) req.cctvSync=await syncCctv(req.db);
     next();
   });
+  app.get('/occ-dashboard',async(req,_res,next)=>{
+    [req.cctvSync,req.inventorySync]=await Promise.all([syncCctv?.(req.db),syncInventory?.(req.db)]);
+    next();
+  });
+  app.get(['/occ-availability','/inventory-sync-status'],async(req,_res,next)=>{
+    if(syncInventory) req.inventorySync=await syncInventory(req.db);
+    next();
+  });
+  app.get(['/occ-export','/occ-form'],async(req,_res,next)=>{
+    if(syncInventory&&validation.text(req.query,'kind',80)==='availability') await syncInventory(req.db);
+    next();
+  });
   app.get('/cctv-sync-status',(req,res)=>res.json({revision:req.cctvSync?.revision||''}));
+  app.get('/inventory-sync-status',(req,res)=>res.json({revision:req.inventorySync?.revision||''}));
   cctvRoutes(app,view,url);
   occRoutes(app,view,url,upload);
   dhsmRoutes(app,view,url,upload);

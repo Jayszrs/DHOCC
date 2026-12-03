@@ -5,6 +5,7 @@ import {HttpError,text,date,choice} from './validation.js';
 export const OCC_SOURCE_ID='13EVeMvQt5TrdwfU73hur1wJ5ls8zSikf3AaBMQcpNb8';
 export const OCC_SOURCE_URL='https://docs.google.com/spreadsheets/d/'+OCC_SOURCE_ID+'/edit';
 export const OCC_SHEETS=['CCTV Availability','Inventory Availability','Inventory OCC'];
+export const OCC_SHEET_SOURCE='Google Sheets OCC';
 export const OCC_CCTV_SITES=['JHO','ACP','KCP','BCP','BPP'];
 export const OCC_ITEMS=['T.MIC.01','T.MIC.02','T.MIC.03','T.MIC.04','T.MIC.05','T.MIC.06','T.MIC.07','T.MIC.08','T.MIC.09','T.MIC.10','W.MIC.01','W.MIC.02','W.MIC.03','W.MIC.04','Charger 01','Charger 02','Speaker','Crestron Deck','Videotron','Kandao Camera'];
 export const OCC_STATUSES=['OK','Issue','Not Working','Rusak','Low Battery','Ganti Baterai','Maintenance','Charging','Not Checked','N/A'];
@@ -37,6 +38,28 @@ function sourceLink(sheet,row,col,raw){
  const direct=link||(/^https?:\/\//i.test(value(raw))?raw:'');
  if(!direct)return '';return occPhotoUrl(direct);
 }
+export function parseOccChecks(name, rows) {
+ const header=rows[4]||[];
+ const cctv=name==='CCTV Availability',kind=cctv?'cctv':'availability',keys=cctv?OCC_CCTV_SITES:OCC_ITEMS;
+ if(value(header[1])!=='Date')throw new HttpError(422,'Header tanggal sumber tidak sesuai: '+name);
+ const columns=keys.map(key=>header.indexOf(cctv?'CCTV '+key:key));
+ if(columns.some(i=>i<0))throw new HttpError(422,'Kolom status sumber belum lengkap: '+name);
+ const notesIndex=header.indexOf('Notes'),dates=new Set(),checks=[];
+ for(const [index,row] of rows.entries()){
+  if(index<5||!/^\d+$/.test(value(row[0])))continue;
+  const work_date=occSourceDate(row[1]);if(!work_date)continue;
+  if(dates.has(work_date))throw new HttpError(422,'Tanggal sumber duplikat: '+kind+':'+work_date);
+  dates.add(work_date);
+  const statuses={};
+  for(const [position,key] of keys.entries()){
+   const status=value(row[columns[position]])||'Not Checked';
+   if(!OCC_STATUSES.includes(status))throw new HttpError(422,'Status sumber belum dikenal pada '+name+' baris '+(index+1)+': '+status);
+   statuses[key]=status;
+  }
+  checks.push({kind,work_date,statuses,notes:notesIndex>=0?value(row[notesIndex]):'',source_row:index+1,source:OCC_SHEET_SOURCE});
+ }
+ return checks;
+}
 export function parseOccSource(input){
  if(!input||typeof input.sheets!=='object')throw new HttpError(422,'Paket sumber OCC tidak valid.');
  if(input.spreadsheetId&&input.spreadsheetId!==OCC_SOURCE_ID)throw new HttpError(422,'Spreadsheet sumber OCC tidak sesuai.');
@@ -53,24 +76,8 @@ export function parseOccSource(input){
     const id='occ-src-'+createHash('sha256').update(OCC_SOURCE_ID+':Inventory OCC:'+(index+1)).digest('hex').slice(0,24);
     assets.push({id,category:value(row[1]),name:value(row[2]),asset_code:value(row[3]),qty,brand:value(row[5]),model:value(row[6]),specifications:value(row[7]),related_device:value(row[8]),placement:value(row[9]),availability:value(row[10])||'To Check',condition:value(row[11])||'To Check',photo_url:sourceLink(sheet,index,13,row[13])||sourceLink(sheet,index,12,row[12]),photo_label:[value(row[12]),value(row[13])].filter(Boolean).join(' / '),notes:value(row[14]),source_row:index+1,source:'Google Sheets OCC'});
    }
-  }else{
-   if(value(header[1])!=='Date')throw new HttpError(422,'Header tanggal sumber tidak sesuai: '+name);
-   const keys=name==='CCTV Availability'?OCC_CCTV_SITES:OCC_ITEMS,columns=keys.map(key=>header.indexOf(name==='CCTV Availability'?'CCTV '+key:key));
-   if(columns.some(i=>i<0))throw new HttpError(422,'Kolom status sumber belum lengkap: '+name);
-   const notesIndex=header.indexOf('Notes');
-   for(const [index,row]of rows.entries()){
-    if(index<5||!/^\d+$/.test(value(row[0])))continue;
-    const work_date=occSourceDate(row[1]);if(!work_date)continue;
-    const statuses={};for(const [position,key]of keys.entries()){
-     const status=value(row[columns[position]])||'Not Checked';
-     if(!OCC_STATUSES.includes(status))throw new HttpError(422,'Status sumber belum dikenal pada '+name+' baris '+(index+1)+': '+status);
-     statuses[key]=status;
-    }
-    checks.push({kind:name==='CCTV Availability'?'cctv':'availability',work_date,statuses,notes:notesIndex>=0?value(row[notesIndex]):'',source_row:index+1,source:'Google Sheets OCC'});
-   }
-  }
+  }else checks.push(...parseOccChecks(name,rows));
  }
- const identities=new Set();for(const row of checks){const key=row.kind+':'+row.work_date;if(identities.has(key))throw new HttpError(422,'Tanggal sumber duplikat: '+key);identities.add(key);}
  return{source:OCC_SOURCE_ID,revision:createHash('sha256').update(JSON.stringify({assets,checks})).digest('hex'),assets,checks};
 }
 export function occStatusSummary(statuses={},keys=Object.keys(statuses)){
@@ -145,6 +152,6 @@ export class OccRepository{
   if(!['cctv','availability'].includes(kind))throw new HttpError(422,'Jenis pengecekan tidak valid.');const work_date=date(input,'work_date'),version=Number(text(input,'version',12)||0);if(!Number.isSafeInteger(version)||version<0||version>2147483647)throw new HttpError(422,'Versi pengecekan tidak valid.');
   const keys=kind==='cctv'?OCC_CCTV_SITES:OCC_ITEMS,statuses={};for(const [index,key]of keys.entries())statuses[key]=choice(input,'status_'+index,kind==='cctv'?OCC_CCTV_STATUSES:OCC_STATUSES);
   const notes=text(input,'notes',10000);
-  await this.db.transaction(async tx=>{const saved=version?await tx.query('UPDATE fleetsync.occ_checks SET statuses=$1,notes=$2,version=version+1,updated_at=now() WHERE kind=$3 AND work_date=$4 AND version=$5 RETURNING kind',[JSON.stringify(statuses),notes,kind,work_date,version]):await tx.query('INSERT INTO fleetsync.occ_checks(kind,work_date,statuses,notes) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING kind',[kind,work_date,JSON.stringify(statuses),notes]);if(!saved.rows.length)throw stale();await audit(tx,this.actor,'save','occ-check',kind+':'+work_date,{statuses,notes});});return work_date;
+  await this.db.transaction(async tx=>{const saved=version?await tx.query("UPDATE fleetsync.occ_checks SET statuses=$1,notes=$2,source=CASE WHEN kind='availability' THEN 'manual' ELSE source END,version=version+1,updated_at=now() WHERE kind=$3 AND work_date=$4 AND version=$5 RETURNING kind",[JSON.stringify(statuses),notes,kind,work_date,version]):await tx.query('INSERT INTO fleetsync.occ_checks(kind,work_date,statuses,notes) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING kind',[kind,work_date,JSON.stringify(statuses),notes]);if(!saved.rows.length)throw stale();await audit(tx,this.actor,'save','occ-check',kind+':'+work_date,{statuses,notes});});return work_date;
  }
 }
