@@ -1,6 +1,6 @@
 import {unzipSync,zipSync,strToU8,strFromU8} from 'fflate';
 import {reportWorkbook} from './report-workbook.js';
-import {DHSM_HEADERS} from './dhsm.js';
+import {DHSM_HEADERS,groupDhsmTickets} from './dhsm.js';
 
 const xml=value=>String(value??'').replace(/[^\u0009\u000a\u000d\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/gu,'').replace(/[<>&"']/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&apos;'}[c]));
 const declaration='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
@@ -18,8 +18,8 @@ function sheetBuilder(){
  return {set(row,col,value,style=0){if(!rows.has(row))rows.set(row,new Map());rows.get(row).set(col,cell(column(col)+row,value,style));},
   data(height=22){return [...rows.entries()].sort((a,b)=>a[0]-b[0]).map(([r,cells])=>`<row r="${r}" ht="${typeof height==='function'?height(r):height}" customHeight="1">${[...cells.entries()].sort((a,b)=>a[0]-b[0]).map(([,c])=>c).join('')}</row>`).join('');}};
 }
-function worksheet({data,columns,last='P69',merges=[],filter='',freeze=0,tab='1760B8',drawingId='',selection='A1',zoom=85,pageBreaks=[]}){
- return `<worksheet xmlns="${main}" xmlns:r="${office}"><sheetPr><tabColor rgb="FF${tab}"/><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:${last}"/><sheetViews><sheetView workbookViewId="0" showGridLines="0" zoomScale="${zoom}">${freeze?`<pane ySplit="${freeze}" topLeftCell="A${freeze+1}" activePane="bottomLeft" state="frozen"/>`:''}<selection${freeze?' pane="bottomLeft"':''} activeCell="${selection}" sqref="${selection}"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="22"/><cols>${columns.map((c,i)=>`<col min="${i+1}" max="${i+1}" width="${typeof c==='object'?c.width:c}" customWidth="1"${typeof c==='object'&&c.hidden?' hidden="1"':''}/>`).join('')}</cols><sheetData>${data}</sheetData>${filter?`<autoFilter ref="${filter}"/>`:''}${merges.length?`<mergeCells count="${merges.length}">${merges.map(r=>`<mergeCell ref="${r}"/>`).join('')}</mergeCells>`:''}<printOptions horizontalCentered="1"/><pageMargins left="0.25" right="0.25" top="0.4" bottom="0.4" header="0.15" footer="0.15"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>${pageBreaks.length?`<rowBreaks count="${pageBreaks.length}" manualBreakCount="${pageBreaks.length}">${pageBreaks.map(id=>`<brk id="${id}" max="16383" man="1"/>`).join('')}</rowBreaks>`:''}${drawingId?`<drawing r:id="${drawingId}"/>`:''}</worksheet>`;
+function worksheet({data,columns,last='P69',merges=[],filter='',freeze=0,tab='1760B8',drawingId='',selection='A1',zoom=85,pageBreaks=[],formatting='',hyperlinks=''}){
+ return `<worksheet xmlns="${main}" xmlns:r="${office}"><sheetPr><tabColor rgb="FF${tab}"/><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:${last}"/><sheetViews><sheetView workbookViewId="0" showGridLines="0" zoomScale="${zoom}">${freeze?`<pane ySplit="${freeze}" topLeftCell="A${freeze+1}" activePane="bottomLeft" state="frozen"/>`:''}<selection${freeze?' pane="bottomLeft"':''} activeCell="${selection}" sqref="${selection}"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="22"/><cols>${columns.map((c,i)=>`<col min="${i+1}" max="${i+1}" width="${typeof c==='object'?c.width:c}" customWidth="1"${typeof c==='object'&&c.hidden?' hidden="1"':''}/>`).join('')}</cols><sheetData>${data}</sheetData>${filter?`<autoFilter ref="${filter}"/>`:''}${merges.length?`<mergeCells count="${merges.length}">${merges.map(r=>`<mergeCell ref="${r}"/>`).join('')}</mergeCells>`:''}${formatting}${hyperlinks}<printOptions horizontalCentered="1"/><pageMargins left="0.25" right="0.25" top="0.4" bottom="0.4" header="0.15" footer="0.15"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>${pageBreaks.length?`<rowBreaks count="${pageBreaks.length}" manualBreakCount="${pageBreaks.length}">${pageBreaks.map(id=>`<brk id="${id}" max="16383" man="1"/>`).join('')}</rowBreaks>`:''}${drawingId?`<drawing r:id="${drawingId}"/>`:''}</worksheet>`;
 }
 const titleText=title=>`<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US" sz="1400" b="1"><a:solidFill><a:srgbClr val="203442"/></a:solidFill><a:latin typeface="Calibri"/></a:rPr><a:t>${xml(title)}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>`;
 const chartText='<a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1000"><a:solidFill><a:srgbClr val="53677A"/></a:solidFill><a:latin typeface="Calibri"/></a:defRPr></a:pPr><a:endParaRPr lang="en-US"/></a:p>';
@@ -40,25 +40,110 @@ function barChart(title,groups,catCol,valCol,{horizontal=true,id=100}={}){
  const s=series({name:'Jumlah tiket',color:'1760B8',catRef:`'Rekap'!$${catCol}$6:$${catCol}$${end}`,categories:data.map(r=>r.label),valRef:`'Rekap'!$${valCol}$6:$${valCol}$${end}`,values:data.map(r=>r.count)});
  return chart(title,`<c:barChart><c:barDir val="${horizontal?'bar':'col'}"/><c:grouping val="clustered"/><c:varyColors val="0"/>${s}${labels}<c:gapWidth val="85"/><c:axId val="${id}"/><c:axId val="${id+1}"/></c:barChart>${axes(id,id+1,{horizontal})}`,{legend:false});
 }
-const safeCriteria=ref=>`SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(${ref},"~","~~"),"*","~*"),"?","~?")`;
+const safeCriteria=ref=>`"="&SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(${ref},"~","~~"),"*","~*"),"?","~?")`;
+const stripeText=20,stripeCount=21,stripeDate=22,totalLabel=23,totalCount=24,dailyLink=25,sectionHeading=26;
+
+function ticketSheet(rows){
+ const widths=[23,10,58,10,25,28,31,28,22,18,21,15];
+ const required=new Set(['ticket','title','site','status']);
+ const normalized=new Set([...required,'priority','category','sla']);
+ const source=DHSM_HEADERS.map((header,i)=>({header,field:header.toLowerCase(),width:widths[i]}));
+ const values=rows.map(ticket=>source.map(({field})=>{
+  const value=normalized.has(field)?ticket[field]:ticket.raw?.[field]??ticket[field];
+  // Older snapshots retain the placeholders originally exported for unassigned tickets.
+  if(['group','engineer'].includes(field)&&/^[\s\u2013\u2014\ufffd-]*$/.test(String(value??'')))return '';
+  return String(value??'').trim()?value:'';
+ }));
+ const visible=source.map((field,index)=>({...field,index})).filter(({field,index})=>required.has(field)||values.some(row=>row[index]!==''));
+ const refs=Object.fromEntries(visible.map(({field},i)=>[field,column(i)]));
+ refs.created_date=column(visible.length);
+ const raw=sheetBuilder(),heights=new Map();
+ visible.forEach(({header},i)=>raw.set(1,i,header,12));
+ raw.set(1,visible.length,'Created Date',12);
+ for(const [i,ticket] of rows.entries()){
+  const row=i+2;
+  let lines=1;
+  visible.forEach(({index,width},col)=>{
+   const value=values[i][index];
+   raw.set(row,col,value,i%2?stripeText:0);
+   const wrapped=String(value).split(/\r?\n/).reduce((count,line)=>count+Math.max(1,Math.ceil(line.length/(width-3))),0);
+   lines=Math.max(lines,wrapped);
+  });
+  heights.set(row,Math.min(180,Math.max(28,lines*15+10)));
+  raw.set(row,visible.length,serial(ticket.created_date),19);
+ }
+ const end=rows.length+1;
+ const formatting=field=>{
+  const col=refs[field],first=`${col}2`;
+  if(!col||!rows.length)return '';
+  const closed=`OR(${first}="Closed",${first}="Resolved")`;
+  const rules=field==='status'
+   ?[[0,closed],[1,`AND(${first}<>"",NOT(${closed}))`]]
+   :[[0,`${first}="Met"`],[2,`${first}="Breached"`]];
+  return `<conditionalFormatting sqref="${first}:${col}${end}">${rules.map(([id,expression],i)=>`<cfRule type="expression" dxfId="${id}" priority="${(field==='status'?1:3)+i}"><formula>${xml(expression)}</formula></cfRule>`).join('')}</conditionalFormatting>`;
+ };
+ return {refs,xml:worksheet({
+  data:raw.data(row=>row===1?32:heights.get(row)),
+  columns:[...visible.map(({width})=>width),{width:16,hidden:true}],
+  last:`${refs.created_date}${end}`,filter:`A1:${column(visible.length-1)}${end}`,
+  freeze:1,selection:'A2',tab:'7A8A99',formatting:formatting('status')+formatting('sla'),
+ })};
+}
+
+function dailySheet({rows,summary,scope,range}){
+ const daily=sheetBuilder();
+ const columns=[18,16,20,15,18,24,14],merges=['A2:G2','A3:G3','A4:G4','A5:D5','E5:G5'];
+ daily.set(2,0,'Status Daily DHSM',13);
+ daily.set(3,0,scope,6);
+ daily.set(4,0,'Tanggal mengikuti Created Date. Status mengikuti laporan aktif. Selesai mencakup Closed dan Resolved.',6);
+ daily.set(5,0,'Ringkasan per hari',sectionHeading);
+ daily.set(5,4,'Rincian per status',sectionHeading);
+ ['Tanggal','Tiket masuk','Masih terbuka','Selesai','Tanggal','Status tiket','Jumlah'].forEach((label,i)=>daily.set(6,i,label,12));
+ daily.set(7,0,'Total periode',totalLabel);
+ const totals=[['O6',summary.total],['O7',summary.open],['O8',summary.closed]];
+ totals.forEach(([ref,value],i)=>daily.set(7,i+1,formula(`'Rekap'!${ref}`,value),totalCount));
+
+ const ticketsByDay=new Map();
+ for(const ticket of rows){
+  if(!ticketsByDay.has(ticket.created_date))ticketsByDay.set(ticket.created_date,[]);
+  ticketsByDay.get(ticket.created_date).push(ticket);
+ }
+ let detailRow=8;
+ const heights=new Map();
+ for(const [i,day] of summary.trend.entries()){
+  const r=i+8,recapRow=i+6,numberStyle=i%2?stripeCount:3,dateStyle=i%2?stripeDate:19;
+  daily.set(r,0,serial(day.date),dateStyle);
+  daily.set(r,1,formula(`'Rekap'!B${recapRow}`,day.total),numberStyle);
+  daily.set(r,2,formula(`'Rekap'!C${recapRow}`,day.open),numberStyle);
+  daily.set(r,3,formula(`B${r}-C${r}`,day.total-day.open),numberStyle);
+  for(const item of groupDhsmTickets(ticketsByDay.get(day.date),'status')){
+   daily.set(detailRow,4,serial(day.date),dateStyle);
+   daily.set(detailRow,5,item.label,i%2?stripeText:0);
+   daily.set(detailRow,6,formula(`COUNTIFS(${range('created_date')},E${detailRow},${range('status')},${safeCriteria('F'+detailRow)})`,item.count),numberStyle);
+   heights.set(detailRow,Math.min(160,Math.max(24,Math.ceil(item.label.length/(columns[5]-3))*15+8)));
+   detailRow++;
+  }
+ }
+ if(!rows.length){
+  daily.set(8,0,'Tidak ada tiket pada filter ini.',6);
+  merges.push('A8:G8');
+ }
+ return worksheet({
+  data:daily.data(r=>r===2?34:r===3?Math.max(32,Math.ceil(scope.length/100)*15+8):r===6?30:heights.get(r)||26),
+  columns,last:`G${Math.max(8,detailRow-1)}`,merges,freeze:7,selection:'A8',tab:'247A91',zoom:95,
+ });
+}
 
 export function dhsmWorkbook({rows,summary:s,selectedImport=null},filters={}){
- const names=['Dashboard DHSM','Pareto Analysis','Rekap','Incidents Management'];
+ const names=['Dashboard DHSM','Pareto Analysis','Rekap','Incidents Management','Status Daily'];
  const files=unzipSync(reportWorkbook(names.map(name=>({name,rows:[['']]}))));
  const put=(path,body)=>files[path]=strToU8(declaration+body),read=path=>strFromU8(files[path]);
- const last=Math.max(2,rows.length+1),range=col=>`'Incidents Management'!$${col}$2:$${col}$${last}`;
+ const source=ticketSheet(rows),last=Math.max(2,rows.length+1);
+ const range=field=>`'Incidents Management'!$${source.refs[field]}$2:$${source.refs[field]}$${last}`;
  const from=filters.from||s.coverage.from,to=filters.to||s.coverage.to;
- const scope=[from&&to?`${from} s.d. ${to}`:'Tidak ada tiket',...['site','status','category','priority','issue','search'].filter(k=>filters[k]).map(k=>`${k}: ${filters[k]}`)].join(' · ');
- const raw=sheetBuilder(),sourceWidths=[23,10,58,10,25,28,31,28,17,18,21,15],sourceHeights=new Map();[...DHSM_HEADERS,'Created Date'].forEach((h,i)=>raw.set(1,i,h,12));
- const fields=DHSM_HEADERS.map(h=>h.toLowerCase());
- const analyticFields=new Set(['ticket','priority','title','site','category','status','sla']);
- for(const[r,ticket]of rows.entries()){
-  const values=fields.map(field=>analyticFields.has(field)?ticket[field]||'':ticket.raw?.[field]??ticket[field]??'');
-  for(const[c,value]of values.entries())raw.set(r+2,c,value,r%2?7:0);
-  sourceHeights.set(r+2,Math.min(180,Math.max(30,...values.map((value,c)=>String(value).split('\n').reduce((lines,line)=>lines+Math.max(1,Math.ceil(line.length/(sourceWidths[c]-3))),0)*15+10))));
-  raw.set(r+2,12,serial(ticket.created_date),19);
- }
- put('xl/worksheets/sheet4.xml',worksheet({data:raw.data(r=>r===1?30:sourceHeights.get(r)||30),columns:[...sourceWidths,{width:16,hidden:true}],last:`M${Math.max(1,rows.length+1)}`,filter:`A1:L${Math.max(1,rows.length+1)}`,freeze:1,selection:'A2',tab:'7A8A99'}));
+ const scope=[from&&to?`${from} s.d. ${to}`:from?`Mulai ${from}`:to?`Sampai ${to}`:'Tidak ada tiket',...['site','status','category','priority','issue','search'].filter(k=>filters[k]).map(k=>`${k}: ${filters[k]}`)].join(' · ');
+ put('xl/worksheets/sheet4.xml',source.xml);
+ put('xl/worksheets/sheet5.xml',dailySheet({rows,summary:s,scope,range}));
 
  const recap=sheetBuilder();recap.set(2,0,'Rekap DHSM',13);recap.set(3,0,scope,6);
  const headerMap={0:'Tanggal',1:'Tiket masuk',2:'Masih terbuka',3:'Label tanggal',4:'Status',5:'Jumlah',7:'Site',8:'Jumlah',10:'Kategori',11:'Jumlah',13:'Indikator',14:'Nilai',16:'Label status'};
@@ -66,21 +151,25 @@ export function dhsmWorkbook({rows,summary:s,selectedImport=null},filters={}){
  const trend=s.trend.length?s.trend:[{date:from||'1900-01-01',total:0,open:0}],dateLabels=[];
  for(const[i,d]of trend.entries()){
   const row=i+6,label=s.total?new Intl.DateTimeFormat('en-GB',{day:'2-digit',month:'short',timeZone:'UTC'}).format(new Date(d.date+'T00:00:00Z')):'Tidak ada tiket';dateLabels.push(label);
-  recap.set(row,0,s.total?serial(d.date):'',19);recap.set(row,1,formula(`IF($O$6=0,0,COUNTIF(${range('M')},A${row}))`,d.total),3);
-  recap.set(row,2,formula(`IF($O$6=0,0,COUNTIFS(${range('M')},A${row},${range('I')},"<>Closed",${range('I')},"<>Resolved"))`,d.open),3);
+  recap.set(row,0,s.total?serial(d.date):'',19);recap.set(row,1,formula(`IF($O$6=0,0,COUNTIF(${range('created_date')},A${row}))`,d.total),3);
+  recap.set(row,2,formula(`IF($O$6=0,0,COUNTIFS(${range('created_date')},A${row},${range('status')},"<>Closed",${range('status')},"<>Resolved"))`,d.open),3);
   recap.set(row,3,s.total?formula(`TEXT(A${row},"dd mmm")`,label):label);
  }
- const groups=(data,nameCol,countCol,sourceCol)=>{
+ const groups=(data,nameCol,countCol,field)=>{
   for(const[i,item]of (data.length?data:[{label:'Tidak ada tiket',count:0}]).entries()){
    const row=i+6,ref=column(nameCol)+row;recap.set(row,nameCol,item.label);
-   let expression=`COUNTIF(${range(sourceCol)},${safeCriteria(ref)})`;
-   if(item.label==='Belum diisi')expression+=`+COUNTBLANK(${range(sourceCol)})`;
+   let expression='0';
+   if(data.length&&source.refs[field]){
+    expression=`COUNTIF(${range(field)},${safeCriteria(ref)})`;
+    if(item.label.toLowerCase()==='belum diisi')expression+=`+COUNTBLANK(${range(field)})`;
+   }else if(data.length&&item.label==='Belum diisi')expression='$O$6';
    recap.set(row,countCol,formula(expression,item.count),3);
   }
  };
- groups(s.statuses,4,5,'I');groups(s.sites,7,8,'D');groups(s.categories,10,11,'E');
+ groups(s.statuses,4,5,'status');groups(s.sites,7,8,'site');groups(s.categories,10,11,'category');
  const statusLabels=(s.statuses.length?s.statuses:[{label:'Tidak ada tiket',count:0}]).map((item,i)=>{const r=i+6,label=s.total?`${item.label} (${new Intl.NumberFormat('id-ID',{maximumFractionDigits:1}).format(item.count/s.total*100)}%)`:item.label;recap.set(r,16,formula(`IF($O$6=0,E${r},E${r}&" ("&ROUND(F${r}/$O$6*100,1)&"%)")`,label));return label;});
- const stats=[['Total tiket',`COUNTA(${range('A')})`,s.total],['Tiket terbuka','O6-O8',s.open],['Tiket selesai',`COUNTIF(${range('I')},"Closed")+COUNTIF(${range('I')},"Resolved")`,s.closed],['SLA Met',`COUNTIF(${range('J')},"Met")`,s.met],['SLA Breached',`COUNTIF(${range('J')},"Breached")`,s.breached],['SLA dinilai','SUM(O9:O10)',s.assessed],['SLA terpenuhi','IF(O11=0,"",O9/O11)',s.sla===null?'':s.sla/100]];
+ const slaCount=value=>source.refs.sla?`COUNTIF(${range('sla')},"${value}")`:'0';
+ const stats=[['Total tiket',`COUNTA(${range('ticket')})`,s.total],['Tiket terbuka','O6-O8',s.open],['Tiket selesai',`COUNTIF(${range('status')},"Closed")+COUNTIF(${range('status')},"Resolved")`,s.closed],['SLA Met',slaCount('Met'),s.met],['SLA Breached',slaCount('Breached'),s.breached],['SLA dinilai','SUM(O9:O10)',s.assessed],['SLA terpenuhi','IF(O11=0,"",O9/O11)',s.sla===null?'':s.sla/100]];
  stats.forEach(([label,expression,value],i)=>{recap.set(i+6,13,label);recap.set(i+6,14,formula(expression,value),i===6?4:3);});
  const noteRow=Math.max(17,s.statuses.length+7);
  recap.set(noteRow,13,'SLA dinilai = Met + Breached.',6);recap.set(noteRow+1,13,'Aging adalah usia saat ekspor, bukan waktu selesai.',6);
@@ -90,15 +179,17 @@ export function dhsmWorkbook({rows,summary:s,selectedImport=null},filters={}){
  pareto.set(2,7,'Start Date');pareto.set(2,8,from?serial(from):'',19);pareto.set(3,7,'End Date');pareto.set(3,8,to?serial(to):'',19);pareto.set(4,7,'Status');pareto.set(4,8,filters.status||'All');pareto.set(2,10,'Total Incidents');pareto.set(2,11,formula("'Rekap'!O6",s.total),3);pareto.set(3,10,'Top Issue Share');pareto.set(3,11,formula("IF('Rekap'!O6=0,0,B6/'Rekap'!O6)",(s.issues[0]?.count||0)/(s.total||1)),4);
  ['Incident Title','Count','Cumulative','Cumulative %','80% Reference','Label grafik'].forEach((h,i)=>pareto.set(5,i,h,12));
  const issues=s.issues.length?s.issues:[{label:'Tidak ada tiket',count:0,cumulative:0,percent:0}],shortLabels=[];
- issues.forEach((item,i)=>{const r=i+6,short=item.label.length>27?item.label.slice(0,24)+'…':item.label;shortLabels.push(short);pareto.set(r,0,item.label);pareto.set(r,1,formula(`COUNTIF(${range('C')},${safeCriteria('A'+r)})`,item.count),3);pareto.set(r,2,formula(i?`C${r-1}+B${r}`:`B${r}`,item.cumulative),3);pareto.set(r,3,formula(`IF('Rekap'!$O$6=0,0,C${r}/'Rekap'!$O$6)`,item.percent/100),4);pareto.set(r,4,.8,4);pareto.set(r,5,formula(`IF(LEN(A${r})>27,LEFT(A${r},24)&"…",A${r})`,short));});
+ issues.forEach((item,i)=>{const r=i+6,short=item.label.length>27?item.label.slice(0,24)+'…':item.label;shortLabels.push(short);pareto.set(r,0,item.label);pareto.set(r,1,formula(`COUNTIF(${range('title')},${safeCriteria('A'+r)})`,item.count),3);pareto.set(r,2,formula(i?`C${r-1}+B${r}`:`B${r}`,item.cumulative),3);pareto.set(r,3,formula(`IF('Rekap'!$O$6=0,0,C${r}/'Rekap'!$O$6)`,item.percent/100),4);pareto.set(r,4,.8,4);pareto.set(r,5,formula(`IF(LEN(A${r})>27,LEFT(A${r},24)&"…",A${r})`,short));});
  pareto.set(issues.length+8,0,'Urutan gangguan mengikuti hasil filter saat ekspor. Setelah menambah judul baru, ekspor ulang laporan.',6);
  put('xl/worksheets/sheet2.xml',worksheet({data:pareto.data(r=>r===2?34:r===3?Math.max(26,Math.ceil(scope.length/140)*16+8):r>=6&&r<issues.length+6?Math.max(24,Math.ceil(issues[r-6].label.length/56)*15+8):24),columns:[60,13,16,18,18,32,3,18,18,3,22,20],last:`L${issues.length+8}`,merges:['A2:F2','A3:F3',`A${issues.length+8}:F${issues.length+8}`],filter:`A5:F${issues.length+5}`,freeze:5,selection:'A6',tab:'C16A25'}));
 
- const dashboard=sheetBuilder(),merges=['A2:P2','A3:P3','A4:P4'];dashboard.set(2,0,'DHSM · Laporan ticketing',13);dashboard.set(3,0,scope,6);dashboard.set(4,0,selectedImport?.filename||'Gabungan laporan · status terbaru per nomor tiket',6);
+ const dashboard=sheetBuilder(),merges=['A2:P2','A3:P3','A4:L4','M4:P4'];dashboard.set(2,0,'DHSM · Laporan ticketing',13);dashboard.set(3,0,scope,6);dashboard.set(4,0,selectedImport?.filename||'Gabungan laporan · status terbaru per nomor tiket',6);
+ dashboard.set(4,12,'Buka Status Daily →',dailyLink);
  const metrics=[['Total tiket','O6',s.total,14],['Tiket terbuka','O7',s.open,17],['Tiket selesai','O8',s.closed,16],['SLA terpenuhi','O12',s.sla===null?'':s.sla/100,18]];
  metrics.forEach(([label,ref,value,style],i)=>{const col=i*4,a=column(col),b=column(col+3);dashboard.set(6,col,label,15);dashboard.set(7,col,formula(`'Rekap'!${ref}`,value),style);dashboard.set(9,col,i===3?`${s.met} Met / ${s.assessed} dinilai`:['Nomor tiket unik','Selain Closed / Resolved','Closed + Resolved'][i],6);merges.push(`${a}6:${b}6`,`${a}7:${b}8`,`${a}9:${b}9`);});
- dashboard.set(70,0,'Sumber data pada Incidents Management. Dua belas kolom asli dipertahankan; kolom tanggal bantu M dapat dibuka untuk pemeriksaan.',6);merges.push('A70:P70');
- put('xl/worksheets/sheet1.xml',worksheet({data:dashboard.data(r=>r===2?34:r===3||r===4?26:22),columns:new Array(16).fill(10.5),last:'P70',merges,drawingId:'rIdDrawing',zoom:80,pageBreaks:[31]}));
+ dashboard.set(70,0,'Incidents Management menampilkan kolom yang terisi. Created Date tersimpan sebagai kolom bantu untuk ringkasan harian.',6);merges.push('A70:P70');
+ const hyperlinks='<hyperlinks><hyperlink ref="M4" location="&apos;Status Daily&apos;!A1" display="Buka Status Daily"/></hyperlinks>';
+ put('xl/worksheets/sheet1.xml',worksheet({data:dashboard.data(r=>r===2?34:r===3?Math.max(26,Math.ceil(scope.length/155)*15+8):r===4?26:22),columns:new Array(16).fill(10.5),last:'P70',merges,drawingId:'rIdDrawing',zoom:80,pageBreaks:[31],hyperlinks}));
 
  const first=issues.slice(0,10),end=first.length+5,catRef=`'Pareto Analysis'!$F$6:$F$${end}`,categories=shortLabels.slice(0,10);
  const count=series({name:'Jumlah tiket',color:'1760B8',catRef,categories,valRef:`'Pareto Analysis'!$B$6:$B$${end}`,values:first.map(r=>r.count)});
@@ -119,12 +210,25 @@ export function dhsmWorkbook({rows,summary:s,selectedImport=null},filters={}){
 
  let styles=read('xl/styles.xml');
  styles=styles.replace('<numFmts count="2">','<numFmts count="3">').replace('</numFmts>','<numFmt numFmtId="166" formatCode="dd mmm yyyy"/></numFmts>');
- const font=(size,color,bold=false)=>`<font>${bold?'<b/>':''}<sz val="${size}"/><color rgb="FF${color}"/><name val="Calibri"/></font>`;
- styles=styles.replace('<fonts count="4">','<fonts count="9">').replace('</fonts>',font(24,'203442',true)+font(28,'1760B8',true)+font(11,'53677A')+font(28,'147455',true)+font(28,'AD541E',true)+'</fonts>');
- styles=styles.replace('<fills count="4">','<fills count="5">').replace('</fills>','<fill><patternFill patternType="solid"><fgColor rgb="FF1760B8"/><bgColor indexed="64"/></patternFill></fill></fills>');
- const style=(fontId,fillId=0,numFmtId=0)=>`<xf numFmtId="${numFmtId}" fontId="${fontId}" fillId="${fillId}" borderId="0" xfId="0" applyNumberFormat="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>`;
- styles=styles.replace('<cellXfs count="12">','<cellXfs count="20">').replace('</cellXfs>',style(1,4)+style(4)+style(5)+style(6)+style(7)+style(8)+style(5,0,165)+style(0,0,166)+'</cellXfs>');files['xl/styles.xml']=strToU8(styles);
- files['xl/workbook.xml']=strToU8(read('xl/workbook.xml').replace('<workbookView/>','<workbookView activeTab="0"/>').replace(/<definedNames>[\s\S]*?<\/definedNames>/,'<definedNames><definedName name="_xlnm.Print_Area" localSheetId="0">\'Dashboard DHSM\'!$A$1:$P$70</definedName></definedNames>').replace('</workbook>','<calcPr calcId="191029" fullCalcOnLoad="1" forceFullCalc="1"/></workbook>'));
+ const font=(size,color,bold=false,underline=false)=>`<font>${bold?'<b/>':''}${underline?'<u/>':''}<sz val="${size}"/><color rgb="FF${color}"/><name val="Calibri"/></font>`;
+ styles=styles.replace('<fonts count="4">','<fonts count="10">').replace('</fonts>',font(24,'203442',true)+font(28,'1760B8',true)+font(11,'53677A')+font(28,'147455',true)+font(28,'AD541E',true)+font(11,'1760B8',true,true)+'</fonts>');
+ const fill=color=>`<fill><patternFill patternType="solid"><fgColor rgb="FF${color}"/><bgColor indexed="64"/></patternFill></fill>`;
+ styles=styles.replace('<fills count="4">','<fills count="6">').replace('</fills>',fill('1760B8')+fill('EDF4FB')+'</fills>');
+ const style=(fontId,fillId=0,numFmtId=0,horizontal='left')=>`<xf numFmtId="${numFmtId}" fontId="${fontId}" fillId="${fillId}" borderId="0" xfId="0" applyNumberFormat="1"><alignment horizontal="${horizontal}" vertical="center" wrapText="1"/></xf>`;
+ const extraStyles=[
+  style(1,4),style(4),style(5),style(6),style(7),style(8),style(5,0,165),style(0,0,166),
+  style(0,5),style(0,5,3,'right'),style(0,5,166),style(1,4),style(1,4,3,'right'),style(9),style(6,5),
+ ];
+ const highlights=[['147455','DEF2E8'],['874C0A','FFF0D7'],['A02D35','FBE5E8']];
+ const dxfs=highlights.map(([color,background])=>`<dxf><font><b/><color rgb="FF${color}"/></font><fill><patternFill><bgColor rgb="FF${background}"/></patternFill></fill></dxf>`).join('');
+ styles=styles.replace('<cellXfs count="12">',`<cellXfs count="${12+extraStyles.length}">`).replace('</cellXfs>',extraStyles.join('')+'</cellXfs>').replace('</styleSheet>',`<dxfs count="${highlights.length}">${dxfs}</dxfs></styleSheet>`);
+ files['xl/styles.xml']=strToU8(styles);
+ const printNames=[
+  ['Print_Area',0,"'Dashboard DHSM'!$A$1:$P$70"],
+  ['Print_Titles',3,"'Incidents Management'!$1:$1"],
+  ['Print_Titles',4,"'Status Daily'!$5:$6"],
+ ].map(([name,id,ref])=>`<definedName name="_xlnm.${name}" localSheetId="${id}">${xml(ref)}</definedName>`).join('');
+ files['xl/workbook.xml']=strToU8(read('xl/workbook.xml').replace('<workbookView/>','<workbookView activeTab="0"/>').replace(/<definedNames>[\s\S]*?<\/definedNames>/,`<definedNames>${printNames}</definedNames>`).replace('</workbook>','<calcPr calcId="191029" fullCalcOnLoad="1" forceFullCalc="1"/></workbook>'));
  files['[Content_Types].xml']=strToU8(read('[Content_Types].xml').replace('</Types>',`<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>${specs.map((_,i)=>`<Override PartName="/xl/charts/chart${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>`).join('')}</Types>`));
  return Buffer.from(zipSync(files));
 }

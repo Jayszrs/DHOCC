@@ -100,6 +100,9 @@ test('DHSM weekly imports deduplicate, retain snapshots, filter/export all resul
   const output=await get('/dhsm-export?'+query).buffer(true).parse((response,done)=>{const chunks=[];response.on('data',chunk=>chunks.push(chunk));response.on('end',()=>done(null,Buffer.concat(chunks)));});
   assert.equal(output.status,200);assert.equal(output.headers['content-type'],'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');assert.equal(Number(output.headers['content-length']),output.body.length);assert.equal(output.body.subarray(0,4).toString('hex'),'504b0304');assert.equal(output.headers['cache-control'],'no-store, no-transform');assert.equal(output.headers.etag,undefined);assert.match(output.headers['content-disposition'],/DHSM_2026-11-26_2026-11-26.xlsx/);
   const tables=readSpreadsheetTables(output.body,'xlsx');const tickets=tables.sheets.find(s=>s.name==='Incidents Management').rows.filter(r=>/^INC\d+$/.test(r[0]));assert.deepEqual(tickets.map(r=>r[0]),['INC002','INC001']);assert.equal(parseDhsm(output.body).pareto.verified,true);
+  const daily=tables.sheets.find(s=>s.name==='Status Daily').rows;
+  assert.deepEqual(daily.find(r=>r[0]==='46352').slice(0,4),['46352','2','0','2']);
+  assert.deepEqual(daily.filter(r=>r[4]==='46352').map(r=>r.slice(5,7)),[['Closed','1'],['Resolved','1']]);
   assert.equal((await get('/dhsm-dashboard?from=2026-11-28&to=2026-11-26')).status,422);
   assert.equal((await get('/dhsm-dashboard?report=missing')).status,404);
   assert.equal((await get('/dhsm-dashboard?site=none')).status,200);
