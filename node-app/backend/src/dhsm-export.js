@@ -42,13 +42,19 @@ function barChart(title,groups,catCol,valCol,{horizontal=true,id=100}={}){
 }
 const safeCriteria=ref=>`"="&SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(${ref},"~","~~"),"*","~*"),"?","~?")`;
 const stripeText=20,stripeCount=21,stripeDate=22,totalLabel=23,totalCount=24,dailyLink=25,sectionHeading=26;
+const ticketTypes=new Map([['INC','Incident'],['REQ','Request']]);
 
 function ticketSheet(rows){
  const widths=[23,10,58,10,25,28,31,28,22,18,21,15];
- const required=new Set(['ticket','title','site','status']);
+ const required=new Set(['ticket','ticket_type','title','site','status']);
  const normalized=new Set([...required,'priority','category','sla']);
  const source=DHSM_HEADERS.map((header,i)=>({header,field:header.toLowerCase(),width:widths[i]}));
+ source.splice(1,0,{header:'Jenis Tiket',field:'ticket_type',width:19});
  const values=rows.map(ticket=>source.map(({field})=>{
+  if(field==='ticket_type'){
+   const prefix=String(ticket.ticket??'').trim().slice(0,3).toUpperCase();
+   return ticketTypes.get(prefix)??'Tidak diketahui';
+  }
   const value=normalized.has(field)?ticket[field]:ticket.raw?.[field]??ticket[field];
   // Older snapshots retain the placeholders originally exported for unassigned tickets.
   if(['group','engineer'].includes(field)&&/^[\s\u2013\u2014\ufffd-]*$/.test(String(value??'')))return '';
@@ -214,7 +220,7 @@ export function dhsmWorkbook({rows,summary:s,selectedImport=null},filters={}){
  styles=styles.replace('<fonts count="4">','<fonts count="10">').replace('</fonts>',font(24,'203442',true)+font(28,'1760B8',true)+font(11,'53677A')+font(28,'147455',true)+font(28,'AD541E',true)+font(11,'1760B8',true,true)+'</fonts>');
  const fill=color=>`<fill><patternFill patternType="solid"><fgColor rgb="FF${color}"/><bgColor indexed="64"/></patternFill></fill>`;
  styles=styles.replace('<fills count="4">','<fills count="6">').replace('</fills>',fill('1760B8')+fill('EDF4FB')+'</fills>');
- const style=(fontId,fillId=0,numFmtId=0,horizontal='left')=>`<xf numFmtId="${numFmtId}" fontId="${fontId}" fillId="${fillId}" borderId="0" xfId="0" applyNumberFormat="1"><alignment horizontal="${horizontal}" vertical="center" wrapText="1"/></xf>`;
+ const style=(fontId,fillId=0,numFmtId=0,horizontal='left')=>`<xf numFmtId="${numFmtId}" fontId="${fontId}" fillId="${fillId}" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="${horizontal}" vertical="center" wrapText="1"/></xf>`;
  const extraStyles=[
   style(1,4),style(4),style(5),style(6),style(7),style(8),style(5,0,165),style(0,0,166),
   style(0,5),style(0,5,3,'right'),style(0,5,166),style(1,4),style(1,4,3,'right'),style(9),style(6,5),
