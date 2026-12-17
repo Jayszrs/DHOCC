@@ -40,7 +40,7 @@ export function createWhisperSubtitles({context,language,publish,onTransmission}
     if (update.type === 'download' && finals.length && previewReady) {
       publish({...LISTENING,message:'Menyiapkan hasil akhir · ' + update.progress + '%'});
     }
-  },{profile:'live'});
+  });
   let preRoll = [];
   let floor = -69;
   let clip;

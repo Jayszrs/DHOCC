@@ -2,7 +2,6 @@ import { env, pipeline } from './vendor/radio-asr-3.8.1/transformers.min.js';
 
 const MODELS = {
   recording:['Xenova/whisper-small','2d67713f236afa48a18992566e7647f6ca848e13'],
-  live:['Xenova/whisper-base','64da57285918e20ea79ea5c88eed7197933abaa8'],
   subtitle:['Xenova/whisper-tiny','5332fcc35e32a33b86612b9a57a89be7906102b1'],
 };
 env.allowLocalModels = false;

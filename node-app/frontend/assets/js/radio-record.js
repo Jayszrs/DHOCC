@@ -79,7 +79,7 @@ const PRODUCTION_FIELDS = REQUIRED_FIELDS.filter(field => field !== 'Time');
 export const hasProductionFields = row => PRODUCTION_FIELDS.some(field => Boolean(row[field]));
 const CODE_TOKEN = '(?:\\d{1,6}|kosong|' + DIGIT_WORD + ')\\b';
 const LOAD_TOKEN = '\\d{1,6}|sepuluh|sebelas|(?:' + DIGIT_WORD + ')(?:\\s+(?:belas|puluh(?:\\s+(?:' + DIGIT_WORD + '))?))?';
-const SPOKEN_TIME = new RegExp('\\b(?:jam|pukul|waktu)\\s+(' + LOAD_TOKEN + ')(?:\\s*[.\\-]\\s*|\\s+(?:lewat\\s+)?)(' +
+const SPOKEN_TIME = new RegExp('\\b(?:jam|pukul|waktu)\\s+(' + LOAD_TOKEN + ')(?:\\s*[.,\\-]\\s*|\\s+)(?:lewat\\s+)?(' +
   LOAD_TOKEN + ')\\b','g');
 
 const distinct = values => [...new Set(values.filter(Boolean))];
@@ -116,9 +116,9 @@ function recognizedTime(text) {
 function productionCandidates(text) {
   const units = codes(text,'d[ .]*t(?:[ .]*e)?|de +te','DT');
   const excavators = codes(text,'e[ .]*x(?:[ .]*c)?|eks|(?:excavator|ekskavator|eskavator)(?:\\s+x)?','EX');
-  const loads = [...text.matchAll(new RegExp('\\b(load|ritase|muatan|low)(?:\\s+|\\s*[:=]\\s*)(?:(?:ke|nomor|sebanyak)[ -]+)?(' + LOAD_TOKEN + ')\\b(?![.,]\\d)','g'))]
-    .filter(match => match[1] !== 'low' || ((units.some(Boolean) || excavators.some(Boolean)) &&
-      /^[\s,.;]+material\b/.test(text.slice(match.index + match[0].length))))
+  const loads = [...text.matchAll(new RegExp('\\b(load|ritase|muatan|low)(?:\\s+|\\s*[:=\\-]\\s*)(?:(?:ke|nomor|sebanyak)[ -]+)?(' + LOAD_TOKEN + ')\\b(?![.,]\\d)','g'))]
+    .filter(match => match[1] !== 'low' ||
+      /^[\s,.;]+material\s+(?:o[ .-]*b|overburden|coal|batu\s*bara)\b/.test(text.slice(match.index + match[0].length)))
     .map(([, ,phrase]) => loadNumber(phrase));
   const materials = [...text.matchAll(/\b(o[ .-]*b|o +be|overburden|coal|batubara|batu bara)\b/g)]
     .map(([,material]) => material.startsWith('o') ? 'OB' : 'COAL');
