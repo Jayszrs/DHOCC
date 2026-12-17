@@ -166,6 +166,7 @@
 }
 .r-sheet-grid tbody tr:hover td, .r-sheet-grid tbody tr:focus-within td { background: #f1f8f3; }
 .r-sheet-grid .r-sheet-number { text-align: right; }
+.r-sheet-grid .r-sheet-transcript { min-width: 235px; width: 36%; white-space: pre-wrap; overflow-wrap: anywhere; }
 .radio-workspace .r-sheet-unit { color: var(--sheet-green); font-weight: 600; }
 .r-sheet-unit:focus-visible { outline: 2px solid var(--sheet-green); outline-offset: 4px; }
 .r-sheet-footer { min-height: 38px; padding-block: 0; }

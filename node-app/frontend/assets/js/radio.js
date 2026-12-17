@@ -1,4 +1,4 @@
-import { HEADERS, RADIO_SITES, SAMPLE_ROWS, liveProductionRecord, normalizeRecord, recordKey } from './radio-record.js';
+import { HEADERS, RADIO_SITES, SAMPLE_ROWS, liveProductionRecord, normalizeRecord } from './radio-record.js';
 import { automaticExport, esc, icon, liveResults, productionSheet, screens, topLevel } from './radio-view.js';
 import { createLiveMonitor } from './radio-monitor.js';
 import { createLiveSpeech } from './radio-speech.js';
@@ -51,6 +51,7 @@ const speech = createLiveSpeech({
   },
   onTransmission: saveLiveTransmission,
 });
+const capturePages = new Set(['live','data','record']);
 const monitor = createLiveMonitor(root, {
   icon, canTranscribe:s.canEdit,
   pauseRecordings: () => content.querySelectorAll('[data-playback] audio').forEach(audio => audio.pause()),
@@ -59,6 +60,7 @@ const monitor = createLiveMonitor(root, {
   },
   onInputStop() { if (s.canEdit) speech.stop(); },
   onAudioLevel(db) { speech.audioLevel(db); },
+  onCaptureChange: renderProductionMic,
 });
 s.records = () => {
   const rows = s.rows.filter(row => !row.demo);
@@ -70,7 +72,7 @@ s.filteredRows = () => {
   return s.records().filter(row => (!filter.status || row.Valid === filter.status) &&
     (!filter.date || row.date === filter.date) && (!filter.site || row.site === filter.site) &&
     (!filter.shift || row.shift === filter.shift) && (!filter.material || row.Material === filter.material) &&
-    (!search || [row.Unit,row.EXC].some(label => label.toLowerCase().includes(search))));
+    (!search || [row.Unit,row.EXC,row.transcript].some(label => label?.toLowerCase().includes(search))));
 };
 s.exportRows = scope => s.rows.filter(row => !row.demo &&
   (!scope.date || row.date === scope.date) && (!scope.site || row.site === scope.site) && (!scope.shift || row.shift === scope.shift));
@@ -92,7 +94,15 @@ function render() {
     monitor.show();
     renderLiveSpeech();
   }
+  renderProductionMic(monitor.captureStatus());
   bindPlayers(content);
+}
+
+function renderProductionMic(status) {
+  const control = $('[data-production-mic]');
+  if (!control) return;
+  control.hidden = !status;
+  control.querySelector('[data-production-mic-status]').textContent = status === 'requesting' ? 'Menunggu izin mikrofon' : 'Mikrofon aktif';
 }
 
 function bindPlayers(scope) {
@@ -129,26 +139,22 @@ function renderLiveSpeech() {
 }
 
 function saveLiveTransmission({text,alternatives,receivedAt,metadata,captureId,provisional = false}) {
+  const transcript = text.trim();
   const time = clock.format(receivedAt).replaceAll('.',':');
-  let fields = liveProductionRecord(text,time,alternatives);
+  let fields = liveProductionRecord(transcript,time,alternatives);
+  if (!fields) return;
   const existing = captureId && s.rows.find(row => row.captureId === captureId);
-  if (existing && provisional && !fields) return;
-  if (fields && provisional) fields = normalizeRecord({...fields,Valid:'Incomplete'});
-  const row = fields ? {
+  if (provisional) fields = normalizeRecord({...fields,Valid:'Incomplete'});
+  const row = {
     ...fields, ...metadata, date:day.format(receivedAt), channel:metadata.channel || 'Receiver lokal',
-    transcript:text, source:'Live Radio', demo:false, receivedAt, captureId,
-  } : existing && {...existing,transcript:text};
+    transcript, source:'Live Radio', demo:false, receivedAt, captureId,
+  };
   if (receivedAt >= (s.latestSpeech?.receivedAt ?? 0)) {
-    const label = row ? provisional ? 'Masuk Production Data · melengkapi kolom' : 'Masuk Production Data' : 'Transkrip tersedia';
-    s.latestSpeech = {text,receivedAt,label,tone:row ? 'valid' : ''};
+    const label = provisional ? 'Masuk Production Data · memperbarui transkrip' : 'Masuk Production Data';
+    s.latestSpeech = {text:transcript,receivedAt,label,tone:'valid'};
     renderLiveSpeech();
   }
-  if (!row) return;
-  const duplicate = s.rows.some(other => other !== existing && !other.demo && recordKey(other) === recordKey(row));
-  if (duplicate) {
-    if (provisional || !existing) return;
-    s.rows.splice(s.rows.indexOf(existing),1);
-  } else if (existing) {
+  if (existing) {
     Object.assign(existing,row);
   } else {
     row.id = ++serial;
@@ -202,7 +208,7 @@ function openDrawer(open, restore = true) {
 
 function go(page, { focus = true } = {}) {
   if (!Object.hasOwn(screens,page)) return;
-  if (s.page === 'live' && page !== 'live') monitor.stop();
+  if (!capturePages.has(page)) monitor.stop();
   openDrawer(false, false);
   s.page = page;
   render();
@@ -314,7 +320,8 @@ function exportBatch(scope, format, { automatic = false, rows = s.exportRows(sco
   const stamp = timeNow().slice(0,5).replace(':','');
   const entry = {
     name:automatic ? name.replace('.'+format,'_'+stamp+'.'+format) : name, format,
-    rows:rows.map(row => Object.fromEntries(HEADERS.map(field => [field,row[field]]))), auto:automatic,
+    rows:rows.map(row => ({...Object.fromEntries(HEADERS.map(field => [field,row[field]])),transcript:row.transcript})),
+    auto:automatic,
   };
   if (automatic) s.autoExport = entry;
   return generateExport(entry,{ download:!automatic });
@@ -332,7 +339,7 @@ function runHourlyExport() {
   if (!s.settings.auto) return;
   const scope = {...s.savedExport};
   const rows = s.exportRows(scope).map(row => ({...row}));
-  const signature = JSON.stringify(rows.map(row => HEADERS.map(field => row[field])));
+  const signature = JSON.stringify(rows.map(row => [...HEADERS.map(field => row[field]),row.transcript]));
   if (signature === lastAutomaticSignature) return;
   lastAutomaticSignature = signature;
   if (!rows.length) return;
@@ -422,6 +429,7 @@ function navigate(target) {
 }
 
 const viewOnly = new Set(['go','record','more-data','reset-filter','export-preview','sheet-download','download',
+  'stop-microphone',
   'auto-download','check-source','play','pause','stop','close-dialog','logout']);
 
 async function act(command, button) {
@@ -474,6 +482,7 @@ async function act(command, button) {
     case 'play':
     case 'pause':
     case 'stop': return playback(action,button);
+    case 'stop-microphone': return monitor.stop();
     case 'close-dialog': return dialog.close();
     case 'logout': return popup('confirm','Keluar dari Radio Operations?','Anda akan keluar dari DHOCC. Data sesi radio yang belum diunduh akan hilang.',
       [['Keluar',() => document.getElementById('radio-logout').requestSubmit(),'logout'],['Batal',null]]);

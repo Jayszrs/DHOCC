@@ -9,13 +9,13 @@ Buka **Radio Operations** dari sidebar DHOCC atau akses `/radio`. Akun dengan ak
 3. Klik **Mulai transkripsi** dan izinkan browser mengakses input. Coba ucapkan “DT dua sembilan nol satu, EX empat nol empat nol, load tiga, material OB.”
 4. Buka **Production Data** untuk melihat hasil. Jika waktu tidak disebut, kolom Time memakai waktu penerimaan dalam WIB. Kolom yang belum terbaca tetap kosong dan tersedia di lembar produksi serta hasil ekspor.
 
-Transkripsi berjalan di perangkat. Subtitle diperbarui saat bicara. Setelah jeda, kolom yang terbaca muncul di Production Data dan dilengkapi pada baris yang sama saat transkrip final siap. Saat paket pengenalan suara belum tersedia, pengaktifan mikrofon mulai menyiapkan Whisper Tiny untuk subtitle dan Whisper Small untuk hasil akhir. Penggunaan pertama mengunduh model dan runtime yang belum tersimpan. Browser tanpa AudioWorklet menampilkan teks Whisper setelah jeda bicara. Proses audio berhenti saat meninggalkan Live Radio.
+Transkripsi berjalan di perangkat. Ucapan masuk ke kolom Transkrip di Production Data saat dikenali, termasuk ucapan yang belum memuat data produksi. Hasil akhir memperbarui baris yang sama. Mikrofon tetap aktif saat membuka Production Data dan detail transmisi. Gunakan **Hentikan mikrofon** untuk mengakhiri pemantauan. Saat paket pengenalan suara belum tersedia, pengaktifan mikrofon mulai menyiapkan Whisper Tiny untuk subtitle dan Whisper Small untuk hasil akhir. Penggunaan pertama mengunduh model dan runtime yang belum tersimpan. Browser tanpa AudioWorklet menampilkan teks Whisper setelah jeda bicara.
 
 Monitor mulai dibisukan untuk mencegah umpan balik. Profil mikrofon meminta noise suppression browser. Profil kabel memakai pengaturan input line-in. Filter Web Audio dan meter tersedia jika browser mengaktifkan pemrosesan audio. Hentikan audio sebelum mengganti profil.
 
 ## Production Data dan ekspor
 
-Lembar produksi menampilkan kolom Unit, EXC, Load, Material, Time, Valid, dan Notifikasi. Gunakan filter tanggal, site, shift, material, status, atau pencarian Unit / EXC. Klik Unit untuk membuka transkrip sumber. Tombol **Export Excel** dan **Export CSV** mengunduh hasil sesuai filter. Contoh simulasi dikecualikan dari ekspor.
+Lembar produksi menampilkan Transkrip, Unit, EXC, Load, Material, Time, Valid, dan Notifikasi. Gunakan filter tanggal, site, shift, material, status, atau pencarian unit dan ucapan. Klik Unit untuk membuka detail transmisi. Tombol **Export Excel** dan **Export CSV** mengunduh hasil beserta transkrip sesuai filter. Contoh simulasi dikecualikan dari ekspor.
 
 **Export Center** menyediakan preview dan pengaturan ekspor otomatis. Jika aktif, aplikasi membuat snapshot pada pergantian jam WIB ketika data berubah. Unduh file otomatis terbaru dari Export Center. Batasnya 5.000 baris per file.
 

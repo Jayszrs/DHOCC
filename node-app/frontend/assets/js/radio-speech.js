@@ -17,6 +17,9 @@ export function createLiveSpeech({ onState, onTransmission, getHints }) {
   let restartTimer;
   let finalizeTimer;
   let pending = [];
+  let draft = '';
+  let tail = [];
+  let captureId;
   let beganAt;
   let local;
   let metadata;
@@ -31,24 +34,21 @@ export function createLiveSpeech({ onState, onTransmission, getHints }) {
   function flush() {
     clearTimeout(finalizeTimer);
     const receivedAt = beganAt ?? new Date();
-    beganAt = undefined;
-    if (!pending.length) {
-      if (state.interim) publish({interim:''});
-      return;
+    if (draft) {
+      const primary = pending.map(segment => segment.text).concat(tail);
+      const alternatives = pending.flatMap((segment, index) => segment.alternatives.map(text => {
+        const candidate = primary.slice();
+        candidate[index] = text;
+        return candidate.join(' ');
+      }));
+      onTransmission({text:draft,alternatives,receivedAt,metadata,captureId});
     }
-    const segments = pending;
     pending = [];
-    const primary = segments.map(segment => segment.text);
-    const alternatives = segments.flatMap((segment, index) => segment.alternatives.map(text => {
-      const candidate = primary.slice();
-      candidate[index] = text;
-      return candidate.join(' ');
-    }));
-    onTransmission({
-      text:primary.join(' '), alternatives,
-      receivedAt, metadata,
-    });
-    publish({interim:''});
+    draft = '';
+    tail = [];
+    captureId = undefined;
+    beganAt = undefined;
+    if (state.interim) publish({interim:''});
   }
 
   function stop() {
@@ -60,8 +60,6 @@ export function createLiveSpeech({ onState, onTransmission, getHints }) {
     active?.abort();
     local?.stop();
     local = undefined;
-    pending = [];
-    beganAt = undefined;
     publish(IDLE);
   }
 
@@ -137,7 +135,7 @@ export function createLiveSpeech({ onState, onTransmission, getHints }) {
       beganAt ??= new Date();
     };
     session.onspeechend = () => {
-      if (!current()) return;
+      if (!current() || !pending.length) return;
       clearTimeout(finalizeTimer);
       finalizeTimer = setTimeout(flush, 1250);
     };
@@ -161,6 +159,13 @@ export function createLiveSpeech({ onState, onTransmission, getHints }) {
       }
       const interim = [...pending.map(segment => segment.text), ...temporary].join(' ');
       publish({interim});
+      if (interim) {
+        beganAt ??= new Date();
+        captureId ??= Symbol();
+        draft = interim;
+        tail = temporary;
+        onTransmission({text:interim,receivedAt:beganAt,metadata,captureId,provisional:true});
+      }
       clearTimeout(finalizeTimer);
       if (pending.length) finalizeTimer = setTimeout(flush, temporary.length ? 3500 : 700);
     };

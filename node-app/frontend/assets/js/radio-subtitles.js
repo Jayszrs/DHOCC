@@ -1,7 +1,7 @@
 import { createFileTranscriber } from './radio-file-stt.js';
 import { measure } from './radio-noise.js';
 
-const LISTENING = {tone:'valid',label:'Mendengarkan',message:'Subtitle diperbarui saat bicara. Hasil akhir langsung masuk Production Data.'};
+const LISTENING = {tone:'valid',label:'Mendengarkan',message:'Ucapan tampil di subtitle dan Production Data saat dikenali.'};
 const PREPARING = {tone:'warning',label:'Menyiapkan model',message:'Menyiapkan subtitle di browser. Ucapanmu tetap ditangkap.'};
 const SAMPLE_RATE = 16000;
 
@@ -86,7 +86,6 @@ export function createWhisperSubtitles({context,language,publish,onTransmission}
   function stage(final) {
     if (final.finished || !final.preview || final.staged === final.preview) return;
     final.staged = final.preview;
-    if (latest === final) publish({interim:''});
     onTransmission({text:final.preview,receivedAt:final.receivedAt,captureId:final.id,provisional:true});
   }
 
@@ -97,6 +96,10 @@ export function createWhisperSubtitles({context,language,publish,onTransmission}
       finals.push(clip);
       if (!previewUnavailable) previewFinal = clip;
       stage(clip);
+      if (caption === clip) {
+        caption = undefined;
+        publish({interim:''});
+      }
     }
     clip = undefined;
     if (finals.length >= 24) {
@@ -162,11 +165,11 @@ export function createWhisperSubtitles({context,language,publish,onTransmission}
       const text = await previews.transcribeSamples(samples,language,{allowEmpty:true,maxTokens});
       if (!next.finished && text) {
         next.preview = text;
-        if (next.ended) stage(next);
-        else if (capturing && latest === next) {
+        if (!next.ended && capturing && latest === next) {
           caption = next;
           publish({...LISTENING,interim:text});
         }
+        stage(next);
       }
     } catch (error) {
       previewFailed(error);

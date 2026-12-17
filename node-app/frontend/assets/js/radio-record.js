@@ -141,7 +141,8 @@ export function extractProductionFields(transcript, fallbackTime = '') {
 }
 
 export function liveProductionRecord(transcript, receivedTime, alternatives = []) {
-  const text = normalizeTranscript(transcript);
+  const text = normalizeTranscript(transcript ?? '').trim();
+  if (!text) return null;
   const primary = productionCandidates(text);
   const secondary = alternatives.map(alternative => productionCandidates(normalizeTranscript(alternative)));
   const fields = {Time:recognizedTime(text) || receivedTime};
@@ -151,5 +152,5 @@ export function liveProductionRecord(transcript, receivedTime, alternatives = []
       : unique(distinct(secondary.flatMap(candidate => candidate[field])));
   }
 
-  return hasProductionFields(fields) ? normalizeRecord({...fields,Valid:'Valid'}) : null;
+  return normalizeRecord({...fields,Valid:'Valid'});
 }

@@ -38,11 +38,21 @@ test('live radio recognizes spoken and numeric codes, material, and received tim
 });
 
 test('live radio saves unambiguous fields even when another field conflicts', () => {
-  assert.equal(liveProductionRecord('Siap, masuk. Ganti.','11:42:08'),null);
+  assert.equal(liveProductionRecord('   ','11:42:08'),null);
   const unclear = liveProductionRecord('DT2901, DT2902, EX4040, load tiga, material coal.','11:42:08');
   assert.equal(unclear.Unit,'');
   assert.equal(unclear.Valid,'Incomplete');
   assert.deepEqual(exportMatrix([unclear]),[HEADERS,['','EX4040',3,'COAL','11:42:08','Incomplete','!']]);
+});
+
+test('plain speech becomes an exportable production row without equipment fields', () => {
+  const transcript = 'Halo, suara masuk.';
+  const row = liveProductionRecord(transcript,'11:42:08');
+  assert.deepEqual(exportMatrix([{...row,transcript},valid]),[
+    [...HEADERS,'Transkrip'],
+    ['','','','','11:42:08','Incomplete','!',transcript],
+    ['DT2901','EX4040',3,'OB','11:42:08','Valid','—',''],
+  ]);
 });
 
 test('live radio fills a missing field from consistent recognition alternatives', () => {

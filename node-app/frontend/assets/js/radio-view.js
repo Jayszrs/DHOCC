@@ -98,7 +98,7 @@ function recordFilters(s) {
     ${select('Shift','shift',[['','Semua shift'], ...SHIFTS],shift)}
     ${select('Status','status',[['','Semua status'],'Valid','Noise','Incomplete'],status)}
     ${select('Material','material',[['','Semua material'], ...materials],material)}
-    ${input('Unit / EXC','search',search,'search','placeholder="Cari Unit / EXC"')}
+    ${input('Unit / EXC / Transkrip','search',search,'search','placeholder="Cari unit atau ucapan"')}
     ${actions(`<button class="r-button" type="submit">${icon('filter')}Terapkan</button>`,button('Reset','reset-filter','refresh'))}
   </form>`;
 }
@@ -240,9 +240,18 @@ function live(s) {
 function record(s) {
   const row = s.selected;
   return heading('Detail transmisi', row.Unit || 'Unit belum terbaca',actions(back('Kembali',s.recordBack))) +
+    microphoneControls() +
     pair(transmission(s,row), card('Kolom produksi',fields(row) + `<p class="r-spacer">${badge(row.Valid)}</p>`),'r-live-pair');
 }
 
+function microphoneControls() {
+  return `<div class="r-context" data-production-mic hidden>
+    <span class="r-badge valid" data-production-mic-status role="status"></span>
+    ${button('Hentikan mikrofon','stop-microphone','stop','danger')}
+  </div>`;
+}
+
+const SHEET_HEADERS = ['Transkrip', ...HEADERS];
 export function productionSheet(s) {
   const rows = s.filteredRows();
   const visible = rows.slice(0,s.rowLimit);
@@ -252,14 +261,20 @@ export function productionSheet(s) {
     <div class="r-sheet-scroll" tabindex="0" role="region" aria-label="Tabel produksi">
       <table class="r-sheet-grid" aria-label="Lembar kerja produksi">
         <thead>
-          <tr class="r-sheet-letters" aria-hidden="true"><td></td>${HEADERS.map((_,index) => `<td>${String.fromCharCode(65 + index)}</td>`).join('')}</tr>
-          <tr class="r-sheet-headers"><th scope="col" class="r-sheet-index">#</th>${HEADERS.map(field => `<th scope="col">${field}</th>`).join('')}</tr>
+          <tr class="r-sheet-letters" aria-hidden="true"><td></td>${SHEET_HEADERS.map((_,index) => `<td>${String.fromCharCode(65 + index)}</td>`).join('')}</tr>
+          <tr class="r-sheet-headers"><th scope="col" class="r-sheet-index">#</th>${SHEET_HEADERS.map(field => `<th scope="col">${field}</th>`).join('')}</tr>
         </thead>
         <tbody>${visible.length ? visible.map((row,index) => `<tr><th scope="row" class="r-sheet-index">${index + 1}</th>
-          ${HEADERS.map(field => `<td class="${field === 'Load' || field === 'Time' ? 'r-sheet-number' : ''}">${field === 'Unit'
-            ? `<button type="button" class="r-link r-sheet-unit" data-action="record:${row.id}" aria-label="Detail transmisi baris ${index + 1}${row.Unit ? ', ' + esc(row.Unit) : ''}">${esc(row.Unit) || '<span aria-hidden="true">⋯</span>'}</button>`
-            : esc(row[field])}</td>`).join('')}</tr>`).join('') :
-          `<tr><td class="r-sheet-index"></td><td colspan="${HEADERS.length}">Tidak ada data yang cocok.</td></tr>`}</tbody>
+          ${SHEET_HEADERS.map(field => {
+            if (field === 'Transkrip') {
+              return `<td class="r-sheet-transcript">${esc(row.transcript || (row.demo && row.id === 1 ? SAMPLE_TRANSCRIPT : ''))}</td>`;
+            }
+            if (field === 'Unit') {
+              return `<td><button type="button" class="r-link r-sheet-unit" data-action="record:${row.id}" aria-label="Detail transmisi baris ${index + 1}${row.Unit ? ', ' + esc(row.Unit) : ''}">${esc(row.Unit) || '<span aria-hidden="true">⋯</span>'}</button></td>`;
+            }
+            return `<td class="${field === 'Load' || field === 'Time' ? 'r-sheet-number' : ''}">${esc(row[field])}</td>`;
+          }).join('')}</tr>`).join('') :
+          `<tr><td class="r-sheet-index"></td><td colspan="${SHEET_HEADERS.length}">Tidak ada data yang cocok.</td></tr>`}</tbody>
       </table>
     </div>
     <div class="r-sheet-footer"><span>Produksi</span>
@@ -270,7 +285,7 @@ export function productionSheet(s) {
 function production(s) {
   return heading('Production Data','Data hasil transkripsi Live Radio.',actions(
     button('Export Excel','sheet-download:xlsx','table','primary'),button('Export CSV','sheet-download:csv','file'))) +
-    recordFilters(s) + productionSheet(s);
+    microphoneControls() + recordFilters(s) + productionSheet(s);
 }
 
 function exportSetup(s) {

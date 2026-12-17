@@ -22,7 +22,7 @@ function release(stream) {
   stream?.getTracks().forEach(track => track.stop());
 }
 
-export function createLiveMonitor(root, { icon, pauseRecordings, onInputStart, onInputStop, onAudioLevel, canTranscribe }) {
+export function createLiveMonitor(root, { icon, pauseRecordings, onInputStart, onInputStop, onAudioLevel, onCaptureChange, canTranscribe }) {
   const output = root.querySelector('#radio-live-output');
   const media = navigator.mediaDevices;
   const supported = Boolean(media?.getUserMedia && 'srcObject' in output);
@@ -37,7 +37,13 @@ export function createLiveMonitor(root, { icon, pauseRecordings, onInputStart, o
   let lastSelect;
   let mode='mic',context,graph,meterState,filterStatus='';
 
+  function captureStatus() {
+    if (stream) return 'active';
+    return phase === 'requesting' ? phase : '';
+  }
+
   function update() {
+    onCaptureChange(captureStatus());
     const current = panel();
     if (!current) return;
     const device = current.querySelector('[data-monitor-device]');
@@ -160,7 +166,7 @@ export function createLiveMonitor(root, { icon, pauseRecordings, onInputStart, o
       }
       return;
     }
-    if (request !== generation || !panel()) {
+    if (request !== generation) {
       release(captured);
       if(ctx&&ctx!==context&&ctx.state!=='closed')void ctx.close().catch(()=>{});
       return;
@@ -189,6 +195,7 @@ export function createLiveMonitor(root, { icon, pauseRecordings, onInputStart, o
     output.muted=true;
     output.srcObject=processed;
     onInputStart(processed.getAudioTracks()[0],{context:ctx,hasMeter:Boolean(graph)});
+    update();
     void refreshDevices();
     await play(request);
   }
@@ -225,5 +232,6 @@ export function createLiveMonitor(root, { icon, pauseRecordings, onInputStart, o
       void refreshDevices();
     },
     stop,
+    captureStatus,
   };
 }
