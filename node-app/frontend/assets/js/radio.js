@@ -54,8 +54,8 @@ const speech = createLiveSpeech({
 const monitor = createLiveMonitor(root, {
   icon, canTranscribe:s.canEdit,
   pauseRecordings: () => content.querySelectorAll('[data-playback] audio').forEach(audio => audio.pause()),
-  onInputStart(track,hasMeter) {
-    if (s.canEdit) void speech.start(track,s.settings.language,hasMeter,{...s.live});
+  onInputStart(track,capture) {
+    if (s.canEdit) void speech.start(track,s.settings.language,capture,{...s.live});
   },
   onInputStop() { if (s.canEdit) speech.stop(); },
   onAudioLevel(db) { speech.audioLevel(db); },
@@ -119,8 +119,9 @@ function renderLiveSpeech() {
   }
   $('[data-speech-empty]').hidden = Boolean(state?.interim || s.latestSpeech);
   if (s.latestSpeech) {
-    $('[data-speech-latest]').hidden = false;
+    $('[data-speech-latest]').hidden = Boolean(state?.interim);
     $('[data-speech-final]').textContent = s.latestSpeech.text;
+    $('[data-speech-final]').hidden = Boolean(state?.interim);
     const result = $('[data-speech-result]');
     result.textContent = s.latestSpeech.label;
     result.className = 'r-badge ' + s.latestSpeech.tone;

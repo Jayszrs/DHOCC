@@ -32,6 +32,10 @@ self.addEventListener('message',async ({data}) => {
     self.postMessage({type:'error',message:'Model transkripsi gagal dimuat. Periksa internet, lalu coba Mulai transkripsi lagi.'});
     return;
   }
+  if (data.type === 'prepare') {
+    self.postMessage({type:'result'});
+    return;
+  }
   self.postMessage({type:'transcribing'});
   try {
     const result = await recognize(data.samples,{

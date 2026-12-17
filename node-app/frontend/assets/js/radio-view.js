@@ -190,14 +190,16 @@ function liveInput(s) {
     </div>
     <p class="r-live-input-message" data-monitor-message role="status"></p>
     <section class="r-live-speech" aria-labelledby="r-live-speech-title">
-      <div class="r-live-speech-heading"><strong id="r-live-speech-title">Transkripsi langsung</strong>
+      <div class="r-live-speech-heading"><strong id="r-live-speech-title">Subtitle langsung</strong>
         ${s.canEdit ? '<span class="r-badge" data-speech-status>Siap</span>' : '<span class="r-badge">Akses lihat</span>'}
       </div>
       ${s.canEdit ? `<p data-speech-message role="status">Klik Mulai transkripsi, lalu bicara ke mikrofon.</p>
-        <p class="r-live-speech-text" data-speech-empty>Belum ada teks dari radio.</p>
-        <p class="r-live-speech-text" data-speech-interim hidden></p>
+        <div class="r-live-subtitle">
+          <p class="r-live-speech-text" data-speech-empty>Menunggu ucapan…</p>
+          <p class="r-live-speech-text" data-speech-interim hidden></p>
+          <p class="r-live-speech-text" data-speech-final aria-live="polite" hidden></p>
+        </div>
         <div data-speech-latest hidden>
-          <p class="r-live-speech-text" data-speech-final></p>
           <div class="r-actions"><span class="r-badge" data-speech-result role="status"></span>
             ${go('Production Data','data','table')}</div>
         </div>` : '<p>Transkripsi tersedia untuk akun dengan akses edit.</p>'}

@@ -64,17 +64,27 @@ export function createFileTranscriber(signal, onProgress) {
     return instance;
   }
 
+  function send(message, transfer = []) {
+    signal.throwIfAborted();
+    worker ??= openWorker();
+    return new Promise((resolve,reject) => {
+      pending = {resolve,reject};
+      worker.postMessage(message,transfer);
+    });
+  }
+
+  function transcribeSamples(samples,language,{allowEmpty = false} = {}) {
+    return send({samples,language,allowEmpty},[samples.buffer]);
+  }
+
   return {
     close,
-    async transcribe(file,language,{allowEmpty = false} = {}) {
+    prepare: () => send({type:'prepare'}),
+    transcribeSamples,
+    async transcribe(file,language,options) {
       signal.throwIfAborted();
       const samples = await decode(file);
-      signal.throwIfAborted();
-      worker ??= openWorker();
-      return new Promise((resolve,reject) => {
-        pending = {resolve,reject};
-        worker.postMessage({samples,language,allowEmpty},[samples.buffer]);
-      });
+      return transcribeSamples(samples,language,options);
     },
   };
 }

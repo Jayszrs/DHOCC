@@ -188,7 +188,7 @@ export function createLiveMonitor(root, { icon, pauseRecordings, onInputStart, o
         graph?'Filter frekuensi + kompresor aktif':'Filter Web Audio tidak aktif'].join(' · ');
     output.muted=true;
     output.srcObject=processed;
-    onInputStart(processed.getAudioTracks()[0],Boolean(graph));
+    onInputStart(processed.getAudioTracks()[0],{context:ctx,hasMeter:Boolean(graph)});
     void refreshDevices();
     await play(request);
   }

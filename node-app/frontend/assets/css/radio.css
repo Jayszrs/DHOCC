@@ -246,9 +246,15 @@
 .r-live-input + .r-actions { margin-bottom: 14px; }
 .r-live-speech { border-top: 1px solid var(--r-border); margin-top: 14px; padding-top: 14px; }
 .r-live-speech-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; }
-.radio-workspace .r-live-speech-text {
-  color: var(--r-ink); background: #f4f5f6; border-radius: 9px; padding: 9px 12px; overflow-wrap: anywhere;
+.r-live-subtitle {
+  display: grid; align-content: center; min-height: 76px; padding: 12px 18px;
+  margin-block: 8px 12px; border-radius: 10px; background: #1e2935;
 }
+.radio-workspace .r-live-speech-text {
+  color: #f9fafb; margin: 0; text-align: center;
+  font-size: clamp(17px,1.6vw,22px); line-height: 1.45; overflow-wrap: anywhere;
+}
+.radio-workspace .r-live-speech-text[data-speech-empty] { color: #c5cdd6; }
 
 .r-dialog {
   width: min(342px,calc(100% - 32px)); max-height: calc(100dvh - 32px); padding: 23px;

@@ -1,5 +1,6 @@
 import { createFileTranscriber } from './radio-file-stt.js';
 import { createHourlyRecorder } from './radio-hourly.js';
+import { createWhisperSubtitles } from './radio-subtitles.js';
 
 const IDLE = { tone:'', label:'Siap', message:'Klik Mulai transkripsi, lalu bicara ke mikrofon.', interim:'' };
 const ERRORS = {
@@ -68,19 +69,34 @@ export function createLiveSpeech({ onState, onTransmission, getHints }) {
     publish({tone:'warning',label:'Transkripsi berhenti',message,interim:''});
   }
 
-  function fallback(track, language, hasMeter, token) {
+  function fallback(track, language, capture, token) {
     if (token !== generation || track.readyState !== 'live' || local) return;
     const captureMetadata = metadata;
-    local = whisperSpeech({
-      language, hasMeter,
+    const options = {
+      language,
       onTransmission: result => onTransmission({...result,metadata:captureMetadata}),
       publish: state => { if (token === generation) publish(state); },
+    };
+    function startClips() {
+      local = whisperSpeech({...options,hasMeter:capture.hasMeter});
+      try { local.start(track); }
+      catch (error) { fail(error.message); }
+    }
+    if (!capture.context?.audioWorklet || !window.AudioWorkletNode ||
+      !(window.OfflineAudioContext ?? window.webkitOfflineAudioContext)) {
+      startClips();
+      return;
+    }
+    const subtitles = createWhisperSubtitles({...options,context:capture.context});
+    local = subtitles;
+    void subtitles.start(track).catch(() => {
+      if (local !== subtitles || token !== generation) return;
+      subtitles.stop();
+      startClips();
     });
-    try { local.start(track); }
-    catch (error) { fail(error.message); }
   }
 
-  function listen(track, language, lang, hasMeter, token) {
+  function listen(track, language, lang, capture, token) {
     if (token !== generation || track.readyState !== 'live') return;
     let session;
     try {
@@ -91,7 +107,7 @@ export function createLiveSpeech({ onState, onTransmission, getHints }) {
       session.interimResults = true;
       session.maxAlternatives = 3;
     } catch {
-      fallback(track,language,hasMeter,token);
+      fallback(track,language,capture,token);
       return;
     }
     let biased = false;
@@ -112,7 +128,7 @@ export function createLiveSpeech({ onState, onTransmission, getHints }) {
     session.onstart = () => {
       if (current()) publish({
         tone:'valid',label:'Mencatat',
-        message:'Bicara ke mikrofon atau receiver. Hasil akhir langsung masuk Production Data.',interim:'',
+        message:'Subtitle muncul saat bicara. Hasil akhir langsung masuk Production Data.',interim:'',
       });
     };
     session.onspeechstart = () => {
@@ -157,7 +173,7 @@ export function createLiveSpeech({ onState, onTransmission, getHints }) {
       retry = false;
       flush();
       if (event.error === 'not-allowed' || event.error === 'audio-capture') fail(ERRORS[event.error]);
-      else fallback(track,language,hasMeter,token);
+      else fallback(track,language,capture,token);
     };
     session.onend = () => {
       if (!current()) return;
@@ -165,17 +181,17 @@ export function createLiveSpeech({ onState, onTransmission, getHints }) {
       flush();
       beganAt = undefined;
       if (retry && track.readyState === 'live') {
-        restartTimer = setTimeout(() => listen(track,language,lang,hasMeter,token), 300);
+        restartTimer = setTimeout(() => listen(track,language,lang,capture,token), 300);
       }
     };
     try { session.start(track); }
     catch {
       engine = undefined;
-      fallback(track,language,hasMeter,token);
+      fallback(track,language,capture,token);
     }
   }
 
-  async function start(track, language, hasMeter, captureMetadata) {
+  async function start(track, language, capture, captureMetadata) {
     stop();
     metadata = captureMetadata;
     useHints = true;
@@ -186,12 +202,12 @@ export function createLiveSpeech({ onState, onTransmission, getHints }) {
       let available;
       try { available = await Recognition.available({langs:[lang],processLocally:true,quality:'dictation'}); }
       catch { /* Use the local audio model if the browser cannot check the language pack. */ }
-      if (available === 'available') return listen(track,language,lang,hasMeter,token);
+      if (available === 'available') return listen(track,language,lang,capture,token);
     }
-    fallback(track,language,hasMeter,token);
+    fallback(track,language,capture,token);
   }
 
-  return { start, stop, audioLevel:db => local?.audioLevel(db) };
+  return { start, stop, audioLevel:db => local?.audioLevel?.(db) };
 }
 
 function whisperSpeech({ language, hasMeter, onTransmission, publish }) {
@@ -259,7 +275,7 @@ function whisperSpeech({ language, hasMeter, onTransmission, publish }) {
     audioLevel(db) {
       if (!recording) return;
       const now = Date.now();
-      if (db >= -48) {
+      if (db >= -60) {
         firstVoiceAt ||= now;
         lastVoiceAt = now;
         voicedSamples++;

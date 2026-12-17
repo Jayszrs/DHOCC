@@ -9,7 +9,7 @@ Buka **Radio Operations** dari sidebar DHOCC atau akses `/radio`. Akun dengan ak
 3. Klik **Mulai transkripsi** dan izinkan browser mengakses input. Coba ucapkan “DT dua sembilan nol satu, EX empat nol empat nol, load tiga, material OB.”
 4. Buka **Production Data** untuk melihat hasil. Jika waktu tidak disebut, kolom Time memakai waktu penerimaan dalam WIB. Kolom yang belum terbaca tetap kosong dan tersedia di lembar produksi serta hasil ekspor.
 
-Transkripsi berjalan di perangkat. Paket pengenalan suara yang tersedia di browser menampilkan teks sementara saat bicara. Jika paket belum tersedia, model Whisper lokal menampilkan teks setelah jeda bicara. Penggunaan pertama jalur Whisper mengunduh model sekitar 250 MB beserta runtime yang belum tersimpan. Proses audio berhenti saat meninggalkan Live Radio.
+Transkripsi berjalan di perangkat. Subtitle diperbarui saat bicara dan hasil akhir langsung masuk ke Production Data. Saat paket pengenalan suara belum tersedia, pengaktifan mikrofon mulai menyiapkan model Whisper. Penggunaan pertama jalur Whisper mengunduh model sekitar 250 MB beserta runtime yang belum tersimpan. Browser tanpa AudioWorklet menampilkan teks Whisper setelah jeda bicara. Proses audio berhenti saat meninggalkan Live Radio.
 
 Monitor mulai dibisukan untuk mencegah umpan balik. Profil mikrofon meminta noise suppression browser. Profil kabel memakai pengaturan input line-in. Filter Web Audio dan meter tersedia jika browser mengaktifkan pemrosesan audio. Hentikan audio sebelum mengganti profil.
 
