@@ -118,14 +118,22 @@ function player(url, isExample) {
     <p class="r-player-error" role="status" hidden>Rekaman tidak dapat diputar di browser ini.</p>
   </div>`;
 }
-function transmission(s, row) {
+function transmission(s, row, allowCorrection = false) {
   const fromSample = row.demo && row.id === 1;
   const details = [row.site, 'Shift ' + row.shift, formatDate(row.date)].join(' · ');
+  const canCorrect = allowCorrection && s.canEdit && !row.demo;
+  const transcript = fromSample ? SAMPLE_TRANSCRIPT : row.transcript;
   return card(row.channel || 'Transmisi radio',
     `<div class="r-context">${badge(row.demo ? 'Data simulasi' : row.source)}<span>${esc(details)}</span></div>
     ${fromSample ? player(s.sample, true) : ''}
-    <div class="r-transcript"><h3>Transkrip</h3>
-    <p>${esc(fromSample ? SAMPLE_TRANSCRIPT : row.transcript || 'Belum ada transkrip untuk baris ini.')}</p></div>`);
+    <div class="r-transcript"><h3>Transkrip</h3>${row.corrected ? badge('Dikoreksi','valid') : ''}
+    ${canCorrect && s.editingTranscript ? `<form class="r-correction" data-form="transcript-correction">
+      <label class="r-field">Ucapan yang benar<textarea name="transcript" rows="4" required maxlength="10000">${esc(transcript)}</textarea></label>
+      <small>Koreksi membantu transkripsi berikutnya di browser ini.</small>
+      ${actions(`<button class="r-button primary" type="submit">${icon('save')}Simpan koreksi</button>`,
+        button('Batal','cancel-transcript-edit','close'))}
+    </form>` : `<p>${esc(transcript || 'Belum ada transkrip untuk baris ini.')}</p>
+      ${canCorrect ? actions(button('Koreksi transkrip','edit-transcript','edit')) : ''}`}</div>`);
 }
 
 function dashboard(s) {
@@ -241,7 +249,7 @@ function record(s) {
   const row = s.selected;
   return heading('Detail transmisi', row.Unit || 'Unit belum terbaca',actions(back('Kembali',s.recordBack))) +
     microphoneControls() +
-    pair(transmission(s,row), card('Kolom produksi',fields(row) + `<p class="r-spacer">${badge(row.Valid)}</p>`),'r-live-pair');
+    pair(transmission(s,row,true), card('Kolom produksi',fields(row) + `<p class="r-spacer">${badge(row.Valid)}</p>`),'r-live-pair');
 }
 
 function microphoneControls() {

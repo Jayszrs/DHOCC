@@ -26,6 +26,35 @@ function prepareModel([model,revision]) {
   return transcriber;
 }
 
+async function recognizeSpeech(recognize, data) {
+  const language = data.language === 'en' ? 'en' : 'id';
+  const settings = {language,task:'transcribe',chunk_length_s:30,stride_length_s:5,
+    ...(data.maxTokens ? {max_new_tokens:data.maxTokens} : {})};
+  const prompt = typeof data.prompt === 'string' ? data.prompt.trim().slice(0,200) : '';
+  if (prompt && data.samples.length <= 480000) {
+    try {
+      const {tokenizer,processor,model} = recognize;
+      const tokenize = text => tokenizer.encode(text,{add_special_tokens:false});
+      const start = tokenize('<|startofprev|>');
+      const controls = tokenize('<|startoftranscript|><|' + language + '|><|transcribe|><|notimestamps|>');
+      if (start.length !== 1 || controls.length !== 4) throw new Error('Unexpected Whisper context tokens');
+      const decoder_input_ids = [
+        ...start,
+        ...tokenize(' ' + prompt).slice(-56),
+        ...controls,
+      ];
+      const inputs = await processor(data.samples);
+      const generated = await model.generate({inputs:inputs.input_features,...settings,decoder_input_ids});
+      // The decoder returns the context prefix as part of its output tokens.
+      const tokens = generated[0].tolist().slice(decoder_input_ids.length);
+      return tokenizer.decode(tokens,{skip_special_tokens:true}).trim();
+    } catch (error) {
+      console.warn('Radio transcription context unavailable:',error);
+    }
+  }
+  return (await recognize(data.samples,settings)).text?.trim() || '';
+}
+
 self.addEventListener('message',async ({data}) => {
   let recognize;
   try { recognize = await prepareModel(MODELS[data.profile] ?? MODELS.recording); }
@@ -40,12 +69,7 @@ self.addEventListener('message',async ({data}) => {
   }
   self.postMessage({type:'transcribing'});
   try {
-    const result = await recognize(data.samples,{
-      language:data.language === 'en' ? 'en' : 'id',
-      task:'transcribe', chunk_length_s:30, stride_length_s:5,
-      ...(data.maxTokens ? {max_new_tokens:data.maxTokens} : {}),
-    });
-    const text = result.text?.trim() || '';
+    const text = await recognizeSpeech(recognize,data);
     if (!text && !data.allowEmpty) {
       self.postMessage({type:'error',message:'Ucapan belum terdeteksi di rekaman ini.'});
       return;

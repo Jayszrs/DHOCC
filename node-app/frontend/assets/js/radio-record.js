@@ -78,6 +78,8 @@ const DIGIT_WORD = Object.keys(DIGITS).join('|');
 const PRODUCTION_FIELDS = REQUIRED_FIELDS.filter(field => field !== 'Time');
 export const hasProductionFields = row => PRODUCTION_FIELDS.some(field => Boolean(row[field]));
 const CODE_TOKEN = '(?:\\d{1,6}|kosong|' + DIGIT_WORD + ')\\b';
+const UNIT_PREFIX = 'd[ .]*t(?:[ .]*e)?|de *te';
+const EXC_PREFIX = 'e[ .]*x(?:[ .]*c)?|eks';
 const LOAD_TOKEN = '\\d{1,6}|sepuluh|sebelas|(?:' + DIGIT_WORD + ')(?:\\s+(?:belas|puluh(?:\\s+(?:' + DIGIT_WORD + '))?))?';
 const SPOKEN_TIME = new RegExp('\\b(?:jam|pukul|waktu)\\s+(' + LOAD_TOKEN + ')(?:\\s*[.,\\-]\\s*|\\s+)(?:lewat\\s+)?(' +
   LOAD_TOKEN + ')\\b','g');
@@ -85,13 +87,30 @@ const SPOKEN_TIME = new RegExp('\\b(?:jam|pukul|waktu)\\s+(' + LOAD_TOKEN + ')(?
 const distinct = values => [...new Set(values.filter(Boolean))];
 const unique = values => values.length === 1 ? values[0] : '';
 
+function codePattern(prefix) {
+  return new RegExp('\\b(' + prefix + ')[ .:-]*(' + CODE_TOKEN + '(?:[ -]+' + CODE_TOKEN + '){0,5})','gi');
+}
+
+function equipmentCode(letters, code, canonical) {
+  const number = code.toLowerCase().match(/[a-z]+|\d+/g).map(part => part === 'kosong' ? '0' : DIGITS[part] ?? part).join('');
+  const suffix = canonical === 'EX' && letters.toLowerCase().endsWith('c') ? 'C' : '';
+  return /^\d{4,6}$/.test(number) ? canonical + suffix + number : '';
+}
+
 function codes(text, prefix, canonical) {
-  const pattern = new RegExp('\\b(' + prefix + ')[ .:-]*(' + CODE_TOKEN + '(?:[ -]+' + CODE_TOKEN + '){0,5})','g');
-  return [...text.matchAll(pattern)].map(([,letters,code]) => {
-    const number = code.match(/[a-z]+|\d+/g).map(part => part === 'kosong' ? '0' : DIGITS[part] ?? part).join('');
-    const suffix = canonical === 'EX' && letters.endsWith('c') ? 'C' : '';
-    return /^\d{4,6}$/.test(number) ? canonical + suffix + number : '';
-  });
+  return [...text.matchAll(codePattern(prefix))].map(([,letters,code]) => equipmentCode(letters,code,canonical));
+}
+
+export function formatRadioTranscript(transcript, { interim = false } = {}) {
+  let text = String(transcript ?? '').trim().replace(/\s+/g,' ');
+  text = text
+    .replace(codePattern(UNIT_PREFIX),(match,letters,code) => equipmentCode(letters,code,'DT') || match)
+    .replace(codePattern(EXC_PREFIX),(match,letters,code) => equipmentCode(letters,code,'EX') || match)
+    .replace(/\bmaterial\s+o[ .-]*b[ei]?\b/gi,'material OB')
+    .replace(/ +([,.;:!?])/g,'$1')
+    .replace(/([,;!?])(?=\p{L})/gu,'$1 ')
+    .replace(/(^|[.!?]\s+)(\p{Ll})/gu,(_,prefix,letter) => prefix + letter.toUpperCase());
+  return !interim && /[\p{L}\p{N}]$/u.test(text) ? text + '.' : text;
 }
 
 function loadNumber(phrase) {
@@ -114,14 +133,15 @@ function recognizedTime(text) {
 }
 
 function productionCandidates(text) {
-  const units = codes(text,'d[ .]*t(?:[ .]*e)?|de +te','DT');
-  const excavators = codes(text,'e[ .]*x(?:[ .]*c)?|eks|(?:excavator|ekskavator|eskavator)(?:\\s+x)?','EX');
+  const units = codes(text,UNIT_PREFIX,'DT');
+  const excavators = codes(text,EXC_PREFIX + '|(?:excavator|ekskavator|eskavator)(?:\\s+x)?','EX');
   const loads = [...text.matchAll(new RegExp('\\b(load|ritase|muatan|low)(?:\\s+|\\s*[:=\\-]\\s*)(?:(?:ke|nomor|sebanyak)[ -]+)?(' + LOAD_TOKEN + ')\\b(?![.,]\\d)','g'))]
     .filter(match => match[1] !== 'low' ||
       /^[\s,.;]+material\s+(?:o[ .-]*b|overburden|coal|batu\s*bara)\b/.test(text.slice(match.index + match[0].length)))
     .map(([, ,phrase]) => loadNumber(phrase));
   const materials = [...text.matchAll(/\b(o[ .-]*b|o +be|overburden|coal|batubara|batu bara)\b/g)]
     .map(([,material]) => material.startsWith('o') ? 'OB' : 'COAL');
+  if (/\bmaterial\s+o[ .-]*b[ei]\b/.test(text)) materials.push('OB');
   return {
     Unit:distinct(units), EXC:distinct(excavators), Load:distinct(loads), Material:distinct(materials),
   };

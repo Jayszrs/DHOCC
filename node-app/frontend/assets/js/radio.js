@@ -1,4 +1,4 @@
-import { HEADERS, RADIO_SITES, SAMPLE_ROWS, liveProductionRecord, normalizeRecord } from './radio-record.js';
+import { HEADERS, RADIO_SITES, SAMPLE_ROWS, formatRadioTranscript, liveProductionRecord, normalizeRecord } from './radio-record.js';
 import { automaticExport, esc, icon, liveResults, productionSheet, screens, topLevel } from './radio-view.js';
 import { createLiveMonitor } from './radio-monitor.js';
 import { createLiveSpeech } from './radio-speech.js';
@@ -33,7 +33,7 @@ const s = {
     site:defaultSite, shift:'1', date:'2026-11-28', channel:'CH 01 / Hauling',
   })),
   filters:newFilters(), live:{site:defaultSite,channel:'CH 01 / Hauling',shift:'1'}, liveSpeech:null, latestSpeech:null,
-  rowLimit:100, selected:null, recordBack:'data', autoExport:null,
+  rowLimit:100, selected:null, editingTranscript:false, recordBack:'data', autoExport:null,
   sources:[
     ['DMR / Motorola','Recording server','CH 01 / Hauling'],
     ['Analog VHF/UHF','Audio interface','VHF / UHF'],
@@ -45,6 +45,7 @@ const s = {
 const vocabulary = createRadioVocabulary(root.dataset.userId);
 const speech = createLiveSpeech({
   getHints: () => vocabulary.hints(s.live.site || defaultSite,s.settings.language),
+  getPrompt: (site,language,preview) => vocabulary.prompt(site,language,preview),
   onState(state) {
     s.liveSpeech = state;
     renderLiveSpeech();
@@ -56,7 +57,7 @@ const monitor = createLiveMonitor(root, {
   icon, canTranscribe:s.canEdit,
   pauseRecordings: () => content.querySelectorAll('[data-playback] audio').forEach(audio => audio.pause()),
   onInputStart(track,capture) {
-    if (s.canEdit) void speech.start(track,s.settings.language,capture,{...s.live});
+    if (s.canEdit) void speech.start(track,s.settings.language,capture,{...s.live,language:s.settings.language});
   },
   onInputStop() { if (s.canEdit) speech.stop(); },
   onAudioLevel(db) { speech.audioLevel(db); },
@@ -124,7 +125,7 @@ function renderLiveSpeech() {
     const message = $('[data-speech-message]');
     if (message.textContent !== state.message) message.textContent = state.message;
     const interim = $('[data-speech-interim]');
-    interim.textContent = state.interim;
+    interim.textContent = formatRadioTranscript(vocabulary.correct(s.live.site,s.settings.language,state.interim),{interim:true});
     interim.hidden = !state.interim;
   }
   $('[data-speech-empty]').hidden = Boolean(state?.interim || s.latestSpeech);
@@ -139,15 +140,18 @@ function renderLiveSpeech() {
 }
 
 function saveLiveTransmission({text,alternatives,receivedAt,metadata,captureId,provisional = false}) {
-  const transcript = text.trim();
-  const time = clock.format(receivedAt).replaceAll('.',':');
-  let fields = liveProductionRecord(transcript,time,alternatives);
-  if (!fields) return;
   const existing = captureId && s.rows.find(row => row.captureId === captureId);
+  if (existing?.corrected) return;
+  const recognizedTranscript = text.trim();
+  const corrected = vocabulary.correct(metadata.site,metadata.language,recognizedTranscript);
+  const transcript = formatRadioTranscript(corrected,{interim:provisional});
+  const time = clock.format(receivedAt).replaceAll('.',':');
+  let fields = liveProductionRecord(transcript,time,corrected === recognizedTranscript ? alternatives : []);
+  if (!fields) return;
   if (provisional) fields = normalizeRecord({...fields,Valid:'Incomplete'});
   const row = {
     ...fields, ...metadata, date:day.format(receivedAt), channel:metadata.channel || 'Receiver lokal',
-    transcript, source:'Live Radio', demo:false, receivedAt, captureId,
+    transcript, recognizedTranscript, source:'Live Radio', demo:false, receivedAt, captureId,
   };
   if (receivedAt >= (s.latestSpeech?.receivedAt ?? 0)) {
     const label = provisional ? 'Masuk Production Data · memperbarui transkrip' : 'Masuk Production Data';
@@ -174,7 +178,7 @@ function saveLiveTransmission({text,alternatives,receivedAt,metadata,captureId,p
     else if (focused === current) sheet.focus({preventScroll:true});
   } else if (s.page === 'dashboard' && !content.contains(document.activeElement)) {
     render();
-  } else if (s.page === 'record' && s.selected === existing) {
+  } else if (s.page === 'record' && s.selected === existing && !s.editingTranscript) {
     render();
   }
   const results = $('[data-live-results]');
@@ -209,6 +213,7 @@ function openDrawer(open, restore = true) {
 function go(page, { focus = true } = {}) {
   if (!Object.hasOwn(screens,page)) return;
   if (!capturePages.has(page)) monitor.stop();
+  if (page !== 'record') s.editingTranscript = false;
   openDrawer(false, false);
   s.page = page;
   render();
@@ -275,7 +280,31 @@ function openRecord(id) {
   if (!row) return;
   s.recordBack = s.page;
   s.selected = row;
+  s.editingTranscript = false;
   go('record');
+}
+
+function showTranscriptEditor(editing) {
+  if (!s.selected || s.selected.demo) return;
+  s.editingTranscript = editing;
+  render();
+  $(editing ? '[name=transcript]' : '[data-action=edit-transcript]')?.focus();
+}
+
+function saveTranscriptCorrection(form) {
+  const row = s.selected;
+  if (!s.canEdit || !row || row.demo || !s.editingTranscript) return;
+  const transcript = formatRadioTranscript(new FormData(form).get('transcript'));
+  if (!transcript) return popup('warning','Transkrip masih kosong','Masukkan ucapan yang benar.');
+  const time = clock.format(row.receivedAt).replaceAll('.',':');
+  const fields = liveProductionRecord(transcript,time);
+  vocabulary.remember(row.site,row.language,fields,row.recognizedTranscript,transcript);
+  Object.assign(row,fields,{transcript,corrected:true});
+  if (s.latestSpeech?.receivedAt === row.receivedAt) {
+    s.latestSpeech = {...s.latestSpeech,text:transcript,label:'Transkrip dikoreksi'};
+  }
+  if (s.settings.auto) exportDirty = true;
+  showTranscriptEditor(false);
 }
 
 function readExport() {
@@ -438,6 +467,8 @@ async function act(command, button) {
   switch (action) {
     case 'go': return navigate(argument);
     case 'record': return openRecord(argument);
+    case 'edit-transcript': return showTranscriptEditor(true);
+    case 'cancel-transcript-edit': return showTranscriptEditor(false);
     case 'more-data':
       s.rowLimit += 100;
       render();
@@ -517,6 +548,7 @@ root.addEventListener('submit', event => {
   const form = event.target.closest('[data-form]');
   if (!form) return;
   event.preventDefault();
+  if (form.dataset.form === 'transcript-correction') return saveTranscriptCorrection(form);
   if (form.dataset.form === 'record-filter') {
     s.filters = {...newFilters(), ...formValues(form),search:String(formValues(form).search || '').trim()};
     s.rowLimit = 100;

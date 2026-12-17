@@ -10,7 +10,7 @@ const ERRORS = {
   'service-not-allowed':'Pengenalan suara di perangkat diblokir oleh browser atau kebijakan perangkat.',
 };
 
-export function createLiveSpeech({ onState, onTransmission, getHints }) {
+export function createLiveSpeech({ onState, onTransmission, getHints, getPrompt }) {
   const Recognition = window.SpeechRecognition ?? window.webkitSpeechRecognition;
   let generation = 0;
   let engine;
@@ -72,6 +72,7 @@ export function createLiveSpeech({ onState, onTransmission, getHints }) {
     const captureMetadata = metadata;
     const options = {
       language,
+      getPrompt: preview => getPrompt(captureMetadata.site,language,preview),
       onTransmission: result => onTransmission({...result,metadata:captureMetadata}),
       publish: state => { if (token === generation) publish(state); },
     };
@@ -215,7 +216,7 @@ export function createLiveSpeech({ onState, onTransmission, getHints }) {
   return { start, stop, audioLevel:db => local?.audioLevel?.(db) };
 }
 
-function whisperSpeech({ language, hasMeter, onTransmission, publish }) {
+function whisperSpeech({ language, hasMeter, onTransmission, publish, getPrompt }) {
   const listening = {tone:'valid',label:'Mendengarkan',message:'Hasil ditampilkan setelah jeda bicara. Penggunaan pertama menyiapkan model transkripsi di browser.',interim:''};
   const signal = new AbortController().signal;
   let recording = true;
@@ -257,7 +258,7 @@ function whisperSpeech({ language, hasMeter, onTransmission, publish }) {
           pending = pending.then(async () => {
             try {
               const file = new File([clip.blob],'live-radio.' + clip.extension,{type:clip.blob.type});
-              const text = await transcriber.transcribe(file,language,{allowEmpty:true});
+              const text = await transcriber.transcribe(file,language,{allowEmpty:true,prompt:getPrompt()});
               if (text) onTransmission({text,receivedAt});
             } catch (error) {
               fail(error.message);

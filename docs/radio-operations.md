@@ -17,6 +17,8 @@ Monitor mulai dibisukan untuk mencegah umpan balik. Profil mikrofon meminta nois
 
 Lembar produksi menampilkan Transkrip, Unit, EXC, Load, Material, Time, Valid, dan Notifikasi. Gunakan filter tanggal, site, shift, material, status, atau pencarian unit dan ucapan. Klik Unit untuk membuka detail transmisi. Tombol **Export Excel** dan **Export CSV** mengunduh hasil beserta transkrip sesuai filter. Contoh simulasi dikecualikan dari ekspor.
 
+Jika hasilnya kurang tepat, buka detail baris dan pilih **Koreksi transkrip**. Koreksi memperbarui kolom produksi pada baris yang sama dan menambah kamus untuk akun, site, serta bahasa terkait di browser tersebut. Sistem memakai kosakata tambang dan kode yang pernah dikoreksi sebagai konteks pengenalan suara. Koreksi bekerja pada teks tanpa menyimpan rekaman suara atau melatih ulang bobot model.
+
 **Export Center** menyediakan preview dan pengaturan ekspor otomatis. Jika aktif, aplikasi membuat snapshot pada pergantian jam WIB ketika data berubah. Unduh file otomatis terbaru dari Export Center. Batasnya 5.000 baris per file.
 
 Data produksi, pengaturan, dan file otomatis tersedia selama sesi halaman. Unduh hasil sebelum memuat ulang atau menutup tab. **Radio Sources** menyimpan konfigurasi sementara. Sambungan jaringan langsung memerlukan adapter gateway.

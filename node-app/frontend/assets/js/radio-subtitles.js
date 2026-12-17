@@ -29,7 +29,7 @@ async function whisperSamples(clip, length, rate) {
   return (await offline.startRendering()).getChannelData(0).slice();
 }
 
-export function createWhisperSubtitles({context,language,publish,onTransmission}) {
+export function createWhisperSubtitles({context,language,publish,onTransmission,getPrompt}) {
   const rate = context.sampleRate;
   const signal = new AbortController().signal;
   const finals = [];
@@ -121,7 +121,9 @@ export function createWhisperSubtitles({context,language,publish,onTransmission}
     try {
       const samples = await whisperSamples(final,final.length,rate);
       const maxTokens = Math.min(96,Math.ceil(final.length * 5 / rate) + 16);
-      const text = await transcriber.transcribeSamples(samples,language,{allowEmpty:true,maxTokens});
+      const text = await transcriber.transcribeSamples(samples,language,{
+        allowEmpty:true,maxTokens,prompt:getPrompt(final.preview),
+      });
       final.finished = true;
       const fullText = text || final.preview;
       if (fullText) onTransmission({text:fullText,receivedAt:final.receivedAt,captureId:final.id});

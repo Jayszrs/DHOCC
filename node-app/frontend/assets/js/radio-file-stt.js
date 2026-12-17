@@ -73,8 +73,8 @@ export function createFileTranscriber(signal, onProgress, { profile = 'recording
     });
   }
 
-  function transcribeSamples(samples,language,{allowEmpty = false, maxTokens} = {}) {
-    return send({samples,language,allowEmpty,maxTokens},[samples.buffer]);
+  function transcribeSamples(samples,language,{allowEmpty = false, maxTokens, prompt} = {}) {
+    return send({samples,language,allowEmpty,maxTokens,prompt},[samples.buffer]);
   }
 
   return {

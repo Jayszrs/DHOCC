@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {normalizeRecord,exportMatrix,HEADERS} from '../backend/src/radio-data.js';
-import {extractProductionFields,importTime,liveProductionRecord,matchesAudioReference,radioAudioReference,recordKey} from '../frontend/assets/js/radio-record.js';
+import {extractProductionFields,formatRadioTranscript,importTime,liveProductionRecord,matchesAudioReference,radioAudioReference,recordKey} from '../frontend/assets/js/radio-record.js';
+import {createRadioVocabulary} from '../frontend/assets/js/radio-vocabulary.js';
 const valid={Unit:'dt2901',EXC:'ex4040',Load:'3',Material:'ob',Time:'11:42:08',Valid:'Valid'};
 test('normalizes valid record and notification',()=>{const r=normalizeRecord(valid);assert.equal(r.Unit,'DT2901');assert.equal(r.Valid,'Valid');assert.equal(r.Notifikasi,'—');});
 test('incomplete data cannot be exported as valid',()=>{assert.equal(normalizeRecord({...valid,Time:''}).Valid,'Incomplete');assert.equal(normalizeRecord({...valid,Load:'abc'}).Valid,'Incomplete');});
@@ -53,6 +54,33 @@ test('plain speech becomes an exportable production row without equipment fields
     ['','','','','11:42:08','Incomplete','!',transcript],
     ['DT2901','EX4040',3,'OB','11:42:08','Valid','—',''],
   ]);
+});
+
+test('radio captions clean up spacing and complete codes without filling missing digits', () => {
+  assert.equal(formatRadioTranscript('  dispatcher , unit de te 29 01, e x 4 0 4 0, material o b  '),
+    'Dispatcher, unit DT2901, EX4040, material OB.');
+  assert.equal(formatRadioTranscript('unit DT291', {interim:true}), 'Unit DT291');
+  assert.equal(formatRadioTranscript('[gibur]'), '[gibur]');
+  assert.equal(formatRadioTranscript('unit DT2901,material obi'), 'Unit DT2901, material OB.');
+  assert.equal(liveProductionRecord('Material OBE','11:42:08').Material, 'OB');
+});
+
+test('confirmed corrections persist for the same account, site, and language', () => {
+  const values = new Map();
+  const storage = {getItem:key => values.get(key),setItem:(key,value) => values.set(key,value)};
+  const vocabulary = createRadioVocabulary('dispatcher',storage);
+  vocabulary.remember('BCP','id',{Unit:'DT2901'},'Unit detai 2901 masuk.','Unit DT2901 masuk.');
+  const restored = createRadioVocabulary('dispatcher',storage);
+  assert.equal(restored.correct('BCP','id','unit detai 2901 masuk'), 'Unit DT2901 masuk.');
+  assert.equal(restored.correct('BCP','id','Panggil detai 2901 lagi.'), 'Panggil DT2901 lagi.');
+  assert.equal(restored.correct('BCP','id','Panggil detai 2902 lagi.'), 'Panggil detai 2902 lagi.');
+  assert.equal(restored.correct('KCP','id','Panggil detai 2901 lagi.'), 'Panggil detai 2901 lagi.');
+  assert.equal(restored.correct('BCP','en','Panggil detai 2901 lagi.'), 'Panggil detai 2901 lagi.');
+  assert.equal(createRadioVocabulary('other',storage).correct('BCP','id','Panggil detai 2901 lagi.'), 'Panggil detai 2901 lagi.');
+  assert.match(restored.prompt('BCP','id','Unit detai'), /DT2901/);
+  assert.equal(restored.prompt('BCP','id','Halo, cek suara.'), '');
+  restored.remember('BCP','id',{Unit:'DT2901'},'Unit DT2902 siap.','Unit DT2901 siap.');
+  assert.equal(restored.correct('BCP','id','Unit DT2902 siap.'), 'Unit DT2902 siap.');
 });
 
 test('live radio fills a missing field from consistent recognition alternatives', () => {
