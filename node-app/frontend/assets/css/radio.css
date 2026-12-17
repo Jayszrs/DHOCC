@@ -94,7 +94,7 @@
 .r-grid, .r-pair {
   display: grid; gap: 18px; align-items: start; margin-bottom: 20px;
 }
-.r-grid { grid-template-columns: repeat(4,minmax(0,1fr)); }
+.r-grid { grid-template-columns: repeat(3,minmax(0,1fr)); }
 .r-pair { grid-template-columns: minmax(0,1.35fr) minmax(0,1fr); }
 .r-pair.r-equal { grid-template-columns: repeat(2,minmax(0,1fr)); }
 .r-pair.r-live-pair { grid-template-columns: minmax(0,1fr) minmax(0,1.14fr); }
@@ -132,6 +132,47 @@
 .r-table thead th { border: 0; }
 .r-table tbody tr:hover, .r-table tbody tr:focus-within { background: #fff8ed; }
 .r-table small { display: block; color: var(--r-muted); }
+
+.r-sheet {
+  --sheet-line: #d7ded9;
+  --sheet-head: #eef2ef;
+  --sheet-green: #176846;
+  overflow: hidden;
+  border: 1px solid var(--sheet-line);
+  border-radius: 8px;
+  background: #fff;
+  font: 14px/1.4 "Segoe UI",Arial,sans-serif;
+}
+.r-sheet-status, .r-sheet-footer {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 8px 14px; background: var(--sheet-head); color: #35473d;
+}
+.r-sheet-status { background: var(--sheet-green); color: #fff; }
+.r-sheet-status strong { display: inline-flex; align-items: center; gap: 8px; }
+.r-sheet-status svg { width: 17px; height: 17px; }
+.r-sheet-status output { font-size: 12px; }
+.r-sheet-scroll { max-height: min(65vh, 640px); overflow: auto; }
+.r-sheet-grid {
+  width: 100%; min-width: 665px; border-collapse: separate; border-spacing: 0;
+  white-space: nowrap; color: #1e2b24; font-variant-numeric: tabular-nums;
+}
+.r-sheet-grid :is(th,td) { padding: 5px 11px; border: solid var(--sheet-line); border-width: 0 1px 1px 0; text-align: left; }
+.r-sheet-grid :is(th,td):last-child { border-right: 0; }
+.r-sheet-grid thead { position: sticky; top: 0; z-index: 2; }
+.r-sheet-grid .r-sheet-letters td { padding-block: 3px; background: var(--sheet-head); color: #364d40; text-align: center; font-size: 12px; }
+.r-sheet-grid .r-sheet-headers th { background: #e0eee5; color: #234633; }
+.r-sheet-grid .r-sheet-index, .r-sheet-grid .r-sheet-letters td:first-child {
+  position: sticky; left: 0; z-index: 1; width: 40px; background: var(--sheet-head); text-align: center;
+}
+.r-sheet-grid tbody tr:hover td, .r-sheet-grid tbody tr:focus-within td { background: #f1f8f3; }
+.r-sheet-grid .r-sheet-number { text-align: right; }
+.radio-workspace .r-sheet-unit { color: var(--sheet-green); font-weight: 600; }
+.r-sheet-unit:focus-visible { outline: 2px solid var(--sheet-green); outline-offset: 4px; }
+.r-sheet-footer { min-height: 38px; padding-block: 0; }
+.r-sheet-footer > span {
+  align-self: stretch; display: flex; align-items: center; padding-inline: 10px;
+  background: #fff; border-bottom: 3px solid var(--sheet-green); color: var(--sheet-green); font-weight: 600;
+}
 .r-link {
   border: 0; background: transparent; color: var(--r-ink); cursor: pointer; padding: 4px 0;
   text-align: left; text-underline-offset: 3px;
@@ -268,7 +309,7 @@
   .r-nav-foot > .r-badge { display: none; }
   .radio-main { padding: 17px 16px calc(78px + env(safe-area-inset-bottom)); }
   .radio-bottom {
-    position: fixed; inset: auto 0 0; z-index: 10; display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); gap: 3px;
+    position: fixed; inset: auto 0 0; z-index: 10; display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 3px;
     background: var(--r-white); border-top: 1px solid var(--r-border); padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
   }
   .radio-bottom button { justify-content: center; flex-direction: column; gap: 2px; padding: 4px 0; font-size: 12px; font-weight: 650; text-align: center; }
@@ -314,5 +355,3 @@
 
 /* Radio audio conditioning */
 .r-noise-panel{margin-top:16px;border:1px solid var(--r-border);border-radius:14px;background:#fffaf5;padding:14px;display:grid;gap:10px}.r-noise-panel .r-field{max-width:420px}.r-noise-meter-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px;font-size:12px}.r-noise-meter-row meter{flex:1;min-width:100px;max-width:360px;height:16px;accent-color:#f58220}.r-noise-meter-row span{min-width:90px;font-variant-numeric:tabular-nums}.r-noise-clip{color:#b54749;font-weight:700}.radio-workspace .r-noise-status,.radio-workspace .r-noise-hint{margin:0;font-size:12px;line-height:1.5}.r-noise-status{font-weight:600;color:#a14b08}
-
-.radio-workspace .r-hourly-panel [data-hourly-status]{font-size:13px;font-weight:600;margin:0;overflow-wrap:anywhere}.r-hourly-panel{background:#f7faf8}

@@ -1,4 +1,4 @@
-import { HEADERS, RADIO_SITES, REQUIRED_FIELDS, SAMPLE_TRANSCRIPT, matchesAudioReference } from './radio-record.js';
+import { HEADERS, RADIO_SITES, REQUIRED_FIELDS, SAMPLE_TRANSCRIPT } from './radio-record.js';
 
 const paths = {
   home:'M3 10 12 3l9 7v10H3zM9 20v-7h6v7', radio:'M4 9h16v11H4zM6 9l12-5M7 13h5m-5 4h5m4-2h1',
@@ -46,11 +46,6 @@ function notice(title, detail) {
 function metric(label, value, note) {
   return `<div class="r-card r-metric"><span>${esc(label)}</span><strong>${esc(value)}</strong><small>${esc(note)}</small></div>`;
 }
-function steps(labels, active) {
-  return `<ol class="r-steps">${labels.map((label, index) => `<li ${index === active ? 'aria-current="step"' : ''} class="${index < active ? 'done' : ''}"><span>${index < active ? icon('tick') : index + 1}</span>${label}</li>`).join('')}</ol>`;
-}
-const dataSteps = active => steps(['Pilih file', 'Mapping kolom', 'Preview & validasi', 'Import selesai'], active);
-const audioSteps = active => steps(['Pilih audio', 'Proses transkripsi', 'Review hasil'], active);
 const options = (values, selected) => values.map(item => {
   const [value, label] = Array.isArray(item) ? item : [item, item];
   return `<option value="${esc(value)}" ${String(value) === String(selected) ? 'selected' : ''}>${esc(label)}</option>`;
@@ -66,23 +61,17 @@ const SHIFTS = [['1','Shift 1'],['2','Shift 2']];
 const FORMATS = [['xlsx','Excel (.xlsx)'],['csv','CSV (.csv)']];
 const SOURCE_TYPES = ['DMR / Motorola','Analog VHF/UHF','SIP / RTP','PoC radio','Lainnya'];
 const SOURCE_METHODS = ['Recording server','Audio stream','Audio interface','Provider API / SDK'];
-const BACK = {
-  dashboard: 'dashboard', live: 'live', review: 'review', data: 'data', history: 'history', 'audio-result': 'audio-result',
-};
 const formatDate = date => date ? new Intl.DateTimeFormat('id-ID', {
   day:'numeric', month:'short', year:'numeric', timeZone:'UTC',
 }).format(new Date(date + 'T00:00:00Z')) : '';
-const readonly = editable => editable ? '' : 'readonly';
 const disabled = editable => editable ? '' : 'disabled';
 
-function fields(row, editable) {
-  return group(...REQUIRED_FIELDS.map(field =>
-    input(field === 'Time' ? 'Time' : field, field, row[field], 'text',
-      `maxlength="${field === 'Load' ? 6 : field === 'Time' ? 8 : 40}" ${readonly(editable)} ${field === 'Load' ? 'inputmode="numeric"' : ''}`)));
+function fields(row) {
+  return group(...REQUIRED_FIELDS.map(field => input(field,field,row[field],'text','readonly')));
 }
-function table(rows, { preview = false, emptyText = 'Tidak ada record yang cocok.', klass = '', limit = 100 } = {}) {
+function table(rows, { preview = false, emptyText = 'Tidak ada record yang cocok.', limit = 100 } = {}) {
   if (!rows.length) return empty(emptyText);
-  return `<div class="r-table-wrap ${klass}" tabindex="0" role="region" aria-label="Tabel data radio"><table class="r-table"><thead><tr>
+  return `<div class="r-table-wrap" tabindex="0" role="region" aria-label="Tabel data radio"><table class="r-table"><thead><tr>
     ${HEADERS.map(field => `<th scope="col">${field}</th>`).join('')}
   </tr></thead><tbody>${rows.slice(0,limit).map(row => `<tr>${HEADERS.map(field => {
     const value = esc(row[field] || '—');
@@ -90,7 +79,7 @@ function table(rows, { preview = false, emptyText = 'Tidak ada record yang cocok
       return `<td><button class="r-link" type="button" data-action="record:${row.id}">${value}</button>${row.demo ? '<small>Contoh</small>' : ''}</td>`;
     }
     if (field === 'Valid') return `<td>${badge(row[field])}</td>`;
-    return `<td>${field === 'Notifikasi' && row.duplicate ? 'Duplikat' : value}</td>`;
+    return `<td>${value}</td>`;
   }).join('')}</tr>`).join('')}</tbody></table></div>
   ${rows.length > limit ? `<p class="r-caption">Menampilkan ${limit} dari ${rows.length} record.</p>` : ''}`;
 }
@@ -100,25 +89,17 @@ function recordCards(rows) {
     <p>${esc([row.EXC, row.Load && 'Load ' + row.Load, row.Material, row.Time].filter(Boolean).join(' · '))}</p>
   </article>`).join('')}</div>`;
 }
-function uploadZone(id, label, description, accept, editable, files, multiple = false) {
-  return `<div class="r-drop" data-drop="${id}">${icon(multiple ? 'wave' : 'upload')}<strong>${label}</strong><p>${description}</p>
-    <input class="sr-only" tabindex="-1" id="${id}" type="file" accept="${accept}" ${multiple ? 'multiple' : ''} ${disabled(editable)}>
-    ${button(multiple ? 'Pilih file audio' : 'Pilih file', 'browse:' + id, 'upload', '', !editable)}
-    <p role="status">${files.length ? esc(files.map(file => file.name).join(' · ')) : 'Belum ada file dipilih.'}</p>
-  </div>`;
-}
-function recordFilters(s, queue = false) {
+function recordFilters(s) {
   const { date, site, shift, status, material, search } = s.filters;
-  const materials = Array.from(new Set(s.rows.map(row => row.Material).filter(Boolean))).sort();
+  const materials = [...new Set(s.records().map(row => row.Material).filter(Boolean))].sort();
   return `<form class="r-filters" data-form="record-filter">
-    ${!queue ? input('Tanggal','date',date,'date') : ''}
-    ${!queue ? select('Site','site',[['','Semua site'], ...RADIO_SITES],site) : ''}
-    ${!queue ? select('Shift','shift',[['','Semua shift'], ...SHIFTS],shift) : ''}
-    ${select('Status','status',[['','Semua status'], ...(queue ? ['Noise','Incomplete'] : ['Valid','Noise','Incomplete','Invalid'])],status)}
-    ${!queue ? select('Material','material',[['','Semua material'], ...materials],material) : ''}
+    ${input('Tanggal','date',date,'date')}
+    ${select('Site','site',[['','Semua site'], ...RADIO_SITES],site)}
+    ${select('Shift','shift',[['','Semua shift'], ...SHIFTS],shift)}
+    ${select('Status','status',[['','Semua status'],'Valid','Noise','Incomplete'],status)}
+    ${select('Material','material',[['','Semua material'], ...materials],material)}
     ${input('Unit / EXC','search',search,'search','placeholder="Cari Unit / EXC"')}
-    <button class="r-button" type="submit">${icon('filter')}Terapkan</button>
-    ${button('Reset','reset-filter','refresh')}
+    ${actions(`<button class="r-button" type="submit">${icon('filter')}Terapkan</button>`,button('Reset','reset-filter','refresh'))}
   </form>`;
 }
 function statusRow(status, label, tone = '') {
@@ -137,40 +118,22 @@ function player(url, isExample) {
     <p class="r-player-error" role="status" hidden>Rekaman tidak dapat diputar di browser ini.</p>
   </div>`;
 }
-function transmission(s, row, { review = false, canReview = true } = {}) {
-  const fromSample = row.id === 1;
-  const url = fromSample ? s.sample : s.audioRefs.get(row.id);
-  return card(row.channel || 'Rekaman radio',
-    `<div class="r-context">${badge(row.demo ? 'Data simulasi' : row.source)}${badge(row.Valid)}</div>
-    <p>${esc(row.Unit || 'Unit belum diisi')} → Dispatcher</p>
-    ${url ? player(url, fromSample) : empty('Rekaman sumber belum tersedia untuk record ini.')}
-    <div class="r-transcript"><h3>Transkripsi</h3><p>${esc(fromSample ? SAMPLE_TRANSCRIPT : row.transcript || 'Tidak ada transkrip untuk record ini.')}</p>
-    ${!review && canReview ? button('Review data','record:' + row.id,'edit','primary') : ''}</div>`);
-}
-function historyList(entries, compact = false) {
-  const text = { 'Import Data':'Lihat hasil data', 'Import Audio':'Lihat hasil audio', 'Radio Batch':'Unduh audio', Export:'Export detail' };
-  return entries.length ? entries.map(entry => `<div class="r-list-row">
-    <div class="r-file-item">${icon(entry.type === 'Import Audio' ? 'wave' : 'file')}<div><strong>${esc(entry.name)}</strong>
-      <small>${esc(entry.type)} · ${esc(entry.time)}${entry.demo ? ' · Contoh' : ''}</small></div></div>
-    <div class="r-actions">${badge(entry.status, entry.status === 'Selesai' ? 'valid' : entry.status === 'Gagal' ? 'invalid' : '')}
-    ${compact || entry.status === 'Diproses' ? '' : button(entry.type === 'Radio Batch' ? 'Unduh audio' : entry.status === 'Gagal' ? 'Ulangi export' : text[entry.type], 'history:' + entry.id, entry.status === 'Gagal' ? 'refresh' : 'eye')}</div>
-  </div>`).join('') : empty('Belum ada file diproses dalam sesi ini.');
-}
-function templateLink() {
-  return `<a class="r-button" href="/radio/template" download>${icon('table')}Template Excel</a>`;
-}
-function summaryCard(entry) {
-  return `<div class="r-list-row"><div class="r-file-item">${icon('file')}<div><strong>${esc(entry.name)}</strong><small>${entry.total} baris diproses</small></div></div>
-    ${badge('Import selesai','valid')}</div>`;
+function transmission(s, row) {
+  const fromSample = row.demo && row.id === 1;
+  const details = [row.site, 'Shift ' + row.shift, formatDate(row.date)].join(' · ');
+  return card(row.channel || 'Transmisi radio',
+    `<div class="r-context">${badge(row.demo ? 'Data simulasi' : row.source)}<span>${esc(details)}</span></div>
+    ${fromSample ? player(s.sample, true) : ''}
+    <div class="r-transcript"><h3>Transkrip</h3>
+    <p>${esc(fromSample ? SAMPLE_TRANSCRIPT : row.transcript || 'Belum ada transkrip untuk baris ini.')}</p></div>`);
 }
 
 function dashboard(s) {
-  const operational = s.rows.filter(row => !row.demo);
-  const isDemo = !operational.length;
-  const records = isDemo ? s.rows : operational;
+  const records = s.records();
+  const isDemo = records[0]?.demo;
   const rows = records.slice(0,2);
   const valid = records.filter(row => row.Valid === 'Valid').length;
-  const review = records.filter(row => ['Noise','Incomplete'].includes(row.Valid)).length;
+  const partial = records.length - valid;
   const dates = new Set(records.map(row => row.date));
   const sites = new Set(records.map(row => row.site));
   const shifts = new Set(records.map(row => row.shift));
@@ -187,18 +150,17 @@ function dashboard(s) {
   return `<div class="r-dashboard">
   ${heading('Radio Operations','Monitor komunikasi radio & pencatatan produksi otomatis.',actions(
     go('Live Radio','live','radio','primary'),go('Export Excel','export','download')))}
-  <div class="r-shortcuts">${actions(go('Import data','upload','upload','soft',!s.canEdit),go('Import audio','audio','wave','soft',!s.canEdit))}</div>
   <div class="r-context">${badge('Gateway offline','warning')}<span>${esc([siteLabel,shiftLabel,dateLabel].join(' · '))}</span>${badge(isDemo ? 'Data simulasi' : 'Data sesi')}</div>
   ${grid(
-    metric('Transmisi',records.length,'Record sesi'), metric('Data valid',valid, Math.round(valid * 100 / (records.length || 1)) + '% dari total'),
-    metric('Perlu validasi',review,'Noise / incomplete'), metric('Gagal / invalid',records.length - valid - review,'Ditahan'),
+    metric('Transmisi',records.length,'Baris produksi'), metric('Data lengkap',valid,Math.round(valid * 100 / (records.length || 1)) + '% dari total'),
+    metric('Data parsial',partial,'Kolom kosong atau ucapan kurang jelas'),
   )}
   ${pair(
     card('Aktivitas transmisi',`<p>00:00 – 23:59 · Record sesi per dua jam</p><div class="r-chart" role="img"
       aria-label="${chart.map(([hour,count]) => hour + ':00 ' + count + ' record').join(', ')}">
       ${chart.map(([hour,count]) => `<div title="${hour}:00 · ${count} record"><span class="${count === peak ? 'peak' : ''}" style="--bar:${count / peak * 100}%"></span><small>${hour}</small></div>`).join('')}</div>`),
     card('Status sistem',statusRow('Offline', 'Radio gateway', 'warning') + statusRow('Manual', 'Audio capture') +
-      statusRow(s.provider ? 'Provider' : 'Di browser', 'Transkripsi file', 'valid') +
+      statusRow('Di browser', 'Transkripsi langsung', 'valid') +
       statusRow(s.settings.auto ? 'Aktif di sesi' : 'Manual', 'Export', s.settings.auto ? 'valid' : '') +
       go('Radio Sources','sources','radio')),
     'r-dashboard-overview',
@@ -216,13 +178,13 @@ function liveInput(s) {
     <div class="r-live-input-header">
       <div class="r-live-input-symbol">${icon('wave')}</div>
       <div><h2 id="r-live-input-title">Audio langsung</h2>
-        <p>Pantau suara driver dari receiver yang terhubung ke perangkat ini.</p></div>
+        <p>Gunakan mikrofon perangkat atau sambungkan receiver radio.</p></div>
       <span class="r-badge" data-monitor-status>Siap</span>
     </div>
     <div class="r-live-input-controls">
       <label class="r-field">Input audio<select data-monitor-device><option value="">Input bawaan perangkat</option></select></label>
       <div class="r-actions">
-        <button type="button" class="r-button primary" data-monitor-toggle>${icon('play')}<span>Dengarkan langsung</span></button>
+        <button type="button" class="r-button primary" data-monitor-toggle>${icon('play')}<span>Mulai transkripsi</span></button>
         <button type="button" class="r-button" data-monitor-sound hidden>${icon('volume')}<span>Bisukan</span></button>
       </div>
     </div>
@@ -231,15 +193,13 @@ function liveInput(s) {
       <div class="r-live-speech-heading"><strong id="r-live-speech-title">Transkripsi langsung</strong>
         ${s.canEdit ? '<span class="r-badge" data-speech-status>Siap</span>' : '<span class="r-badge">Akses lihat</span>'}
       </div>
-      ${s.canEdit ? `<p data-speech-message role="status">Klik Dengarkan langsung untuk mulai transkripsi.</p>
-        <div class="r-actions" data-speech-install hidden>${button('Siapkan transkripsi','speech-install','download','soft')}</div>
+      ${s.canEdit ? `<p data-speech-message role="status">Klik Mulai transkripsi, lalu bicara ke mikrofon.</p>
         <p class="r-live-speech-text" data-speech-empty>Belum ada teks dari radio.</p>
         <p class="r-live-speech-text" data-speech-interim hidden></p>
         <div data-speech-latest hidden>
           <p class="r-live-speech-text" data-speech-final></p>
           <div class="r-actions"><span class="r-badge" data-speech-result role="status"></span>
-            <span data-speech-review hidden>${button('Koreksi hasil','speech-review','edit')}</span>
-            ${go('Production Data','data','table')}${go('Validation Queue','review','check')}</div>
+            ${go('Production Data','data','table')}</div>
         </div>` : '<p>Transkripsi tersedia untuk akun dengan akses edit.</p>'}
     </section>
     <div class="r-noise-panel">
@@ -252,194 +212,83 @@ function liveInput(s) {
       <p data-noise-status role="status" class="r-noise-status"></p>
       <p class="r-noise-hint">Monitor mulai dibisukan untuk mencegah feedback. Gunakan headset jika ingin memutar suara. Hentikan audio untuk mengganti profil.</p>
     </div>
-    ${s.canEdit ? `<div class="r-noise-panel r-hourly-panel">
-      <div class="r-live-speech-heading"><strong>Mode pemrosesan radio</strong><span class="r-badge">Per jam</span></div>
-      <label class="r-field">Transkripsi<select data-processing-mode>
-        <option value="live">Langsung · export otomatis per jam</option><option value="hourly">Rekam · transkripsi per jam</option>
-      </select></label>
-      <p data-hourly-status role="status">Pilih mode dan mulai dengarkan radio.</p>
-      <p class="r-noise-hint">Mode rekam memproses pada pergantian jam WIB. Berhenti lebih awal memproses batch parsial. Audio dan hasil hanya tersimpan selama halaman DHOCC terbuka. Pastikan perekaman diizinkan perusahaan.</p>
-      <div class="r-actions">${go('File History','history','history')}${go('Atur export','export','settings')}</div>
-    </div>` : ''}
   </section>`;
 }
 
-function liveRows(s) {
-  return s.rows.filter(row => (!s.live.site || row.site === s.live.site) &&
-    (!s.live.shift || row.shift === s.live.shift) && (!s.live.channel || row.channel === s.live.channel));
-}
-
 export function liveResults(s) {
-  const rows = liveRows(s);
+  const rows = s.records().filter(row => row.site === s.live.site && row.shift === s.live.shift &&
+    (!s.live.channel || row.channel === s.live.channel));
   const row = rows[0];
-  return `<div class="r-context">${badge('Gateway jaringan offline','warning')}${row ? badge(row.demo ? 'Data simulasi' : row.source) : ''}
-      <span>Transmisi dan hasil ekstraksi.</span></div>` +
-    (row ? pair(transmission(s,row),card(row.demo || row.transcript ? 'Hasil ekstraksi' : 'Data produksi',fields(row,false) +
-      `<p class="r-spacer">${badge(row.Valid)}</p><p>${row.Valid === 'Valid' ? 'Record telah lolos validasi.' : 'Data menunggu validasi dispatcher.'}</p>`),'r-live-pair')
-      : empty('Belum ada transmisi untuk filter ini. Pilih channel lain atau mulai dengarkan receiver.')) +
-    card('Transmisi terbaru',table(rows,{limit:8}));
+  return (row ? pair(transmission(s,row),card('Kolom produksi',fields(row)
+      + `<p class="r-spacer">${badge(row.Valid)}</p>`),'r-live-pair') : '') +
+    card('Transmisi terbaru',table(rows,{limit:8,emptyText:'Belum ada data untuk site, shift, dan channel ini.'}));
 }
 
 function live(s) {
-  const channels = [...new Set(s.rows.map(record => record.channel).filter(Boolean))];
-  return heading('Live Radio Monitoring','Audio, transkripsi, dan hasil ekstraksi dalam satu layar.',
-    actions(go('Validation Queue','review','check'),go('Radio Sources','sources','radio'))) +
+  const channels = [...new Set(['CH 01 / Hauling', s.live.channel, ...s.records().map(row => row.channel)].filter(Boolean))];
+  return heading('Live Radio','Ucapan langsung diformat menjadi baris Production Data.',
+    actions(go('Production Data','data','table'),go('Radio Sources','sources','radio'))) +
     liveInput(s) +
-    actions(go('Import audio','audio','wave','soft',!s.canEdit)) +
-    `<form class="r-filters r-live-filters" data-form="live-filter">${select('Site','site',[['','Semua site'], ...RADIO_SITES],s.live.site)}
-      ${select('Channel radio','channel',[['','Semua channel'], ...channels],s.live.channel)}
-      ${select('Shift','shift',[['','Semua shift'], ...SHIFTS],s.live.shift)}</form>` +
+    `<form class="r-filters r-live-filters" data-form="live-filter">${select('Site','site',RADIO_SITES,s.live.site)}
+      ${select('Channel radio','channel',[['','Receiver lokal'], ...channels],s.live.channel)}
+      ${select('Shift','shift',SHIFTS,s.live.shift)}</form>` +
     `<div data-live-results>${liveResults(s)}</div>`;
 }
 
-function review(s) {
-  const rows = s.filteredRows();
-  return heading('Validation Queue','Periksa data yang belum lolos validasi sebelum masuk ke file produksi.',
-    actions(button('Review record', rows.length ? 'record:' + rows[0].id : 'go:review','edit','primary',!rows.length))) +
-    card('Antrean validasi',recordFilters(s,true) + table(rows, {emptyText:'Antrean kosong untuk filter ini.'})) +
-    notice('Aturan validasi','Cocokkan rekaman asli dengan Unit, EXC, Load, Material dan Time. Periksa field yang kurang jelas sebelum menyimpan.');
+function record(s) {
+  const row = s.selected;
+  return heading('Detail transmisi', row.Unit || 'Unit belum terbaca',actions(back('Kembali',s.recordBack))) +
+    pair(transmission(s,row), card('Kolom produksi',fields(row) + `<p class="r-spacer">${badge(row.Valid)}</p>`),'r-live-pair');
 }
 
-function reviewRecord(s) {
-  const row = s.selected;
-  return heading('Review Transmisi',
-    [row.Unit || 'Unit belum diisi',row.channel,row.source, row.demo && 'Data simulasi'].filter(Boolean).join(' · '),
-    actions(back('Kembali', BACK[s.recordBack] || 'review'))) +
-    pair(transmission(s,row,{review:true}), card('Koreksi data produksi',fields(row,s.canEdit) +
-      `<p class="r-caption">Isi Time dengan format HH:MM atau HH:MM:SS.</p>
-      ${s.canEdit && row.source === 'Live Radio' ? '<p class="r-caption">Periksa kode Unit dan EXC sebelum menyimpan. Kode yang divalidasi menjadi petunjuk untuk transkripsi berikutnya di browser ini.</p>' : ''}
-      ${actions(button('Simpan & validasi','validate','save','primary',!s.canEdit),
-        button('Tandai invalid','invalidate','close','danger',!s.canEdit),
-        button('Data kurang','mark-incomplete','alert','',!s.canEdit))}`),'r-live-pair');
+export function productionSheet(s) {
+  const rows = s.filteredRows();
+  const visible = rows.slice(0,s.rowLimit);
+  const demo = s.records()[0]?.demo;
+  return `<section class="r-sheet" aria-label="Lembar kerja produksi">
+    <div class="r-sheet-status"><strong>${icon('table')}Data produksi</strong><output>${rows.length} baris${demo ? ' · Data simulasi' : ''}</output></div>
+    <div class="r-sheet-scroll" tabindex="0" role="region" aria-label="Tabel produksi">
+      <table class="r-sheet-grid" aria-label="Lembar kerja produksi">
+        <thead>
+          <tr class="r-sheet-letters" aria-hidden="true"><td></td>${HEADERS.map((_,index) => `<td>${String.fromCharCode(65 + index)}</td>`).join('')}</tr>
+          <tr class="r-sheet-headers"><th scope="col" class="r-sheet-index">#</th>${HEADERS.map(field => `<th scope="col">${field}</th>`).join('')}</tr>
+        </thead>
+        <tbody>${visible.length ? visible.map((row,index) => `<tr><th scope="row" class="r-sheet-index">${index + 1}</th>
+          ${HEADERS.map(field => `<td class="${field === 'Load' || field === 'Time' ? 'r-sheet-number' : ''}">${field === 'Unit'
+            ? `<button type="button" class="r-link r-sheet-unit" data-action="record:${row.id}" aria-label="Detail transmisi baris ${index + 1}${row.Unit ? ', ' + esc(row.Unit) : ''}">${esc(row.Unit) || '<span aria-hidden="true">⋯</span>'}</button>`
+            : esc(row[field])}</td>`).join('')}</tr>`).join('') :
+          `<tr><td class="r-sheet-index"></td><td colspan="${HEADERS.length}">Tidak ada data yang cocok.</td></tr>`}</tbody>
+      </table>
+    </div>
+    <div class="r-sheet-footer"><span>Produksi</span>
+      ${visible.length < rows.length ? button('Tampilkan lebih banyak','more-data','table') : ''}</div>
+  </section>`;
 }
 
 function production(s) {
-  return heading('Production Data','Hasil radio dalam format siap digunakan di Excel dan CSV.',actions(
-    go('Import data','upload','upload','soft',!s.canEdit),button('Export Excel','format:xlsx','table','primary'),
-    button('Export CSV','format:csv','file'))) +
-    card('Data produksi', recordFilters(s) + table(s.filteredRows(),{limit:s.rowLimit}) +
-      (s.filteredRows().length > s.rowLimit ? actions(button('Tampilkan lebih banyak','more-data','table')) : '')) +
-    notice('Aturan output','Hanya record valid dari data operasional yang masuk file produksi. Contoh, Noise, dan data belum lengkap tetap ditampilkan untuk ditinjau.');
-}
-
-function importCenter(s) {
-  const tile = (title, symbol, detail, formats, buttons) => `<section class="r-card r-import-tile">
-    ${icon(symbol)}<h2>${title}</h2><p>${detail}</p>${badge(formats)}<div class="r-stack">${buttons}</div></section>`;
-  return heading('Import Center','Masukkan data produksi lama atau rekaman radio untuk diproses.',actions(go('File History','history','history'))) +
-    pair(
-      tile('Import Data','file','Impor laporan produksi dari Excel atau CSV. Petakan kolom, periksa field dan cek duplikasi.','XLSX · CSV',
-        go('Import data','upload','upload','primary',!s.canEdit) + templateLink()),
-      tile('Import Audio Radio','wave','Upload rekaman radio, transkripsikan, dan periksa hasil ekstraksi data produksi.','WAV · MP3 · M4A · OGG',
-        go('Import audio','audio','wave','primary',!s.canEdit)),
-      'r-equal',
-    ) + notice('Semua jalur masuk menggunakan validasi yang sama','Data valid tersedia untuk export. Noise atau data belum lengkap masuk ke antrean review.') +
-    card('Import terakhir',historyList(s.history.filter(entry => entry.type !== 'Export').slice(0,2),true) + go('File History','history','history'));
-}
-
-function dataUpload(s) {
-  return heading('Import Data · Pilih file','Tahap 1 dari 4 · Excel atau CSV.',actions(back('Kembali ke Import Center','import'))) + dataSteps(0) +
-    pair(
-      card('Upload Excel atau CSV',uploadZone('radio-file','Tarik file Excel / CSV ke sini',
-        '.xlsx, .csv · maks. ' + s.uploadLimit + ' MB · 1.000 baris pada sheet pertama',
-        '.xlsx,.csv',s.canEdit,s.dataFile ? [s.dataFile] : []) + actions(
-          button('Pilih contoh Excel','sample:xlsx','table','',!s.canEdit),button('Pilih contoh CSV','sample:csv','file','',!s.canEdit))),
-      card('Pengaturan data',group(
-        select('Site','site',RADIO_SITES,s.dataMeta.site,disabled(s.canEdit)),select('Shift','shift',SHIFTS,s.dataMeta.shift,disabled(s.canEdit)),
-        input('Tanggal produksi','date',s.dataMeta.date,'date',readonly(s.canEdit)),input('Mode','mode','Tambah data baru','text','readonly')) +
-        actions(button('Lanjut mapping','parse','right','primary',!s.canEdit))), 'r-equal') +
-    notice('Pastikan format data sesuai','Gunakan header pada baris pertama. Kolom Time menggunakan waktu kerja yang tercatat di file.');
-}
-
-function mapping(s) {
-  const { headers, rows, name, sheet } = s.upload;
-  return heading('Import Data · Mapping kolom','Tahap 2 dari 4 · Cocokkan kolom sumber dengan skema produksi.') + dataSteps(1) +
-    pair(card('Mapping kolom',`<p>${headers.length} kolom terdeteksi. Petakan setiap field wajib ke satu kolom sumber.</p>${group(...HEADERS.map(field =>
-      select(field + (REQUIRED_FIELDS.includes(field) ? ' *' : ''),field,[['','Tidak dipetakan'], ...headers.map((header,index) =>
-        [index,header ? header + ' (kolom ' + (index + 1) + ')' : 'Kolom ' + (index + 1)])],s.mapping[field])))}
-      ${actions(button('Preview data','data-preview','eye','primary'),back('Kembali ke upload','upload'))}`),
-    card('File source',`<p>${esc(name)} · ${esc(sheet)}</p><h3>Contoh nilai</h3><p>${esc(rows[0].filter(Boolean).join(' · '))}</p>
-      ${s.upload.demo ? notice('Data simulasi','Record contoh hanya untuk mencoba alur dan dikecualikan dari export produksi.') : ''}`), 'r-wide-left');
-}
-
-function batchStats(data) {
-  return grid(metric('Baris',data.total,'Total'),metric('Valid',data.valid,'Siap export'),
-    metric('Perlu review',data.review,'Antrean validasi'),metric('Duplikat',data.duplicates,'Dilewati'));
-}
-function dataPreview(s) {
-  const entry = s.dataSummary(s.pending);
-  return heading('Import Data · Preview & validasi','Tahap 3 dari 4 · Periksa hasil sebelum menyimpan.') + dataSteps(2) + batchStats(entry) +
-    card('Preview data',table(s.pending,{preview:true,limit:50})) +
-    notice('Cakupan import',`${entry.review} record masuk antrean review. ${entry.duplicates} duplikat dilewati.${s.upload.demo ? ' Batch ini adalah data simulasi.' : ''}`) +
-    actions(back('Kembali mapping','mapping'),button('Konfirmasi import','confirm-import','check','primary'),button('Batalkan import','cancel-import','close'));
-}
-function dataResult(s) {
-  const entry = s.dataResult;
-  return heading('Import Data · Selesai','Tahap 4 dari 4 · Ringkasan batch import.',actions(go('File History','history','history'))) + dataSteps(3) +
-    pair(card('Import berhasil',summaryCard(entry) + batchStats(entry) + actions(go('Lihat data produksi','data','table','primary'),
-        go('Lihat antrean review','review','check'))),
-      card('Export',`<p>${entry.demo ? 'Data contoh dikecualikan dari export produksi.' :
-        'Record valid tersedia di Export Center. Record yang perlu diperiksa menunggu validasi.'}</p>${actions(go('Buka Export Center','export','download'),
-        button('Import lagi','restart-import','upload'))}`), 'r-wide-left');
-}
-
-function audioUpload(s) {
-  return heading('Import Audio Radio','Upload satu atau beberapa rekaman radio.',actions(back('Kembali ke Import Center','import'),go('File History','history','history'))) +
-    audioSteps(0) + pair(card('Upload rekaman radio',uploadZone('radio-audio','Tarik file audio ke sini',
-      'WAV, MP3, M4A, OGG, WebM, FLAC · maks. '+s.uploadLimit+' MB per file · 10 file',
-      '.wav,.mp3,.m4a,.ogg,.webm,.flac',s.canEdit,s.audioFiles.flatMap(item => item.file ? [item.file] : []),true) + actions(button('Pilih contoh audio','sample:audio','wave','',!s.canEdit))),
-      card('Metadata batch',group(select('Site','site',RADIO_SITES,s.audioMeta.site,disabled(s.canEdit)),
-        select('Shift','shift',SHIFTS,s.audioMeta.shift,disabled(s.canEdit)),input('Tanggal produksi','date',s.audioMeta.date,'date',readonly(s.canEdit)),
-        input('Channel / talkgroup','channel',s.audioMeta.channel,'text','maxlength="80" '+readonly(s.canEdit))) +
-        `<p>${s.provider ? 'Rekaman dikirim ke provider transkripsi yang dikonfigurasi setelah konfirmasi.' :
-          'Rekaman ditranskripsi di browser. Rekaman operasional membutuhkan unduhan model sekitar 250 MB pada penggunaan pertama.'}</p>${actions(
-          button('Mulai transkripsi','transcribe','wave','primary',!s.canEdit),
-          button('Tulis transkrip sendiri','manual-audio','edit','',!s.canEdit))}`),'r-equal');
-}
-function audioProcessing(s) {
-  return heading('Import Audio · Processing',s.processing.name,actions(button('Batalkan transkripsi','cancel-transcribe','close'))) + audioSteps(1) +
-    card('Transkripsi batch',`<p data-transcribe-count role="status">${s.processing.done} dari ${s.processing.total} file selesai diproses.</p>
-      <p data-transcribe-stage></p>
-      <progress class="r-progress" value="${s.processing.done}" max="${s.processing.total}"></progress>`) +
-    notice('Periksa hasil transkripsi','Field yang tidak terdeteksi dapat diperbaiki pada langkah berikutnya.');
-}
-function audioResult(s) {
-  const entry = s.audioCurrent;
-  const index = s.audioIndex;
-  const missingCodes = ['Unit','EXC'].filter(field => !entry.fields[field]);
-  const verified = matchesAudioReference(entry.fields,entry.reference);
-  const label = entry.saved ? 'Tersimpan' : verified ? 'Contoh terverifikasi' : 'Perlu review';
-  const detail = verified ? 'Field cocok dengan naskah rekaman contoh DH. Record dikecualikan dari ekspor produksi.' :
-    missingCodes.length ? missingCodes.join(' dan ') + ' belum terbaca lengkap. Dengarkan bagian yang menyebutkan kode, lalu isi field yang perlu dikoreksi.' :
-    'Periksa field, lalu simpan hasil audio ke antrean review.';
-  return heading('Import Audio · Hasil transkripsi',s.audioFiles.length + ' file · ' + (index + 1) + ' dari ' + s.audioFiles.length,
-    actions(back('Kembali ke upload','audio'),go('File History','history','history'))) + audioSteps(2) +
-    pair(card('Rekaman & transkrip',`<div class="r-context"><strong>${esc(entry.file?.name || 'Transkrip manual')}</strong>
-      ${badge(label, entry.saved || verified ? 'valid' : 'warning')}</div>
-      ${entry.error ? notice('Transkripsi gagal',entry.error) : ''}
-      ${entry.url ? player(entry.url,entry.demo) : ''}
-      <label class="r-field">Teks transkripsi<textarea name="transcript" rows="5" maxlength="10000" ${readonly(!entry.saved && s.canEdit)}>${esc(entry.text)}</textarea></label>
-      ${actions(button('Ekstrak field','extract','wave','',entry.saved || !s.canEdit))}`),
-    card('Review hasil ekstraksi',fields(entry.fields,!entry.saved && s.canEdit) +
-      `<p class="r-caption">${detail}</p>
-      ${actions(button('Simpan hasil audio','save-audio','save','primary',entry.saved || !s.canEdit),
-        entry.recordId ? button('Review hasil','record:' + entry.recordId,'edit') : '',
-        button('File sebelumnya','audio-prev','left','',index <= 0),
-        button('File berikutnya','audio-next','right','',index >= s.audioFiles.length - 1),
-        go('Antrean review','review','check'))}`), 'r-live-pair');
+  return heading('Production Data','Data hasil transkripsi Live Radio.',actions(
+    button('Export Excel','sheet-download:xlsx','table','primary'),button('Export CSV','sheet-download:csv','file'))) +
+    recordFilters(s) + productionSheet(s);
 }
 
 function exportSetup(s) {
   const { date, site, shift, format, auto } = s.export;
-  return heading('Export Center','Siapkan file produksi Excel atau CSV dan lihat riwayat ekspor.',actions(go('File History','history','history'))) +
+  return heading('Export Center','Unduh data produksi dalam format Excel atau CSV.') +
     pair(card('Scope data',group(input('Tanggal produksi','date',date,'date'),
       select('Site','site',[['','Semua site'], ...RADIO_SITES],site),select('Shift','shift',[['','Semua shift'],...SHIFTS],shift),
-      select('Format','format',FORMATS,format),input('Validasi','status','Valid saja','text','readonly')) +
+      select('Format','format',FORMATS,format)) +
       actions(button('Preview export','export-preview','eye','primary'))),
     card('Export otomatis',`<label class="r-check"><input type="checkbox" name="auto" ${auto ? 'checked' : ''} ${disabled(s.canEdit)}>Buat file otomatis setiap pergantian jam WIB</label>
-      <p>File dibuat jika ada perubahan record valid, maksimal satu kali per jam, selama workspace terbuka. Unduh dari File History. Export manual tetap tersedia.</p>
-      ${actions(button('Simpan pengaturan','save-export','save','',!s.canEdit))}`),'r-equal') +
-    notice('Data siap export','Hanya record valid dalam cakupan terpilih yang masuk file produksi. Batas per file 5.000 record.') +
-    card('Riwayat export',historyList(s.history.filter(entry => entry.type === 'Export').slice(0,5)));
+      <p>File terbaru tersedia selama workspace terbuka.</p>
+      ${actions(button('Simpan pengaturan','save-export','save','',!s.canEdit))}
+      <div class="r-spacer" data-auto-export>${automaticExport(s.autoExport)}</div>`),'r-equal');
+}
+
+export function automaticExport(entry) {
+  if (!entry) return '';
+  return `<p>${esc(entry.name)} · ${entry.rows.length} baris</p>
+    ${entry.blob ? button('Unduh file otomatis','auto-download','download') :
+      entry.error ? button('Coba lagi','auto-retry','refresh') : badge('Sedang membuat file')}`;
 }
 function exportPreview(s) {
   const scope = s.export;
@@ -448,8 +297,8 @@ function exportPreview(s) {
   const scopeText = [scope.date ? formatDate(scope.date) : 'Semua tanggal',scope.site || 'Semua site',
     scope.shift ? 'Shift ' + scope.shift : 'Semua shift'].join(' · ');
   return heading('Export Data · Preview','Pastikan cakupan dan isi sebelum menghasilkan file.',actions(back('Kembali pengaturan','export'))) +
-    notice(rows.length + ' record valid siap diexport',scopeText) +
-    pair(card('Preview data', table(rows,{preview:true,limit:30,emptyText:'Tidak ada data valid operasional dalam cakupan ini.'})),
+    notice(rows.length + ' baris siap diexport',scopeText) +
+    pair(card('Preview data', table(rows,{preview:true,limit:30,emptyText:'Tidak ada data produksi dalam cakupan ini.'})),
       card('File output',`<p>${esc(s.exportName(scope,scope.format))}</p>
         ${oversized ? notice('Cakupan terlalu besar','Pilih tanggal atau shift untuk membatasi export hingga 5.000 record.') : ''}
         <div class="r-stack">${button('Konfirmasi export Excel','download:xlsx','table',scope.format==='xlsx' ? 'primary' : '',!rows.length || oversized)}
@@ -482,31 +331,10 @@ function sourceForm(s) {
       <li>Catat endpoint dan channel dari pengelola perangkat.</li><li>Simpan konfigurasi sumber.</li></ol>
       <p>Daftar ini tersimpan selama sesi browser. Pemeriksaan koneksi aktual memerlukan gateway yang terhubung ke aplikasi.</p>`),'r-wide-left');
 }
-function history(s) {
-  const rows = s.history.filter(entry => !s.historyFilter || entry.type === s.historyFilter);
-  return heading('File History','Pantau import Excel/CSV, rekaman audio, dan export.') +
-    card('Riwayat file',`<form class="r-filters" data-form="history-filter">
-      ${select('Jenis file','kind',[['','Semua file'],'Import Data','Import Audio','Radio Batch','Export'],s.historyFilter)}</form>${historyList(rows)}`);
-}
-function audit(s) {
-  const users = [...new Set(s.audit.map(entry => entry.user))];
-  const rows = s.audit.filter(entry => (!s.auditFilter.kind || entry.kind === s.auditFilter.kind) &&
-    (!s.auditFilter.user || entry.user === s.auditFilter.user) && (!s.auditFilter.date || entry.date === s.auditFilter.date));
-  return heading('Audit Log','Riwayat impor, validasi, konfigurasi dan ekspor selama sesi ini.') +
-    card('Aktivitas sistem & dispatcher',`<form class="r-filters" data-form="audit-filter">
-      ${input('Tanggal','date',s.auditFilter.date,'date')}
-      @{select('Aktivitas','kind',[['','Semua aktivitas'],'Live Radio','Import','Validasi','Export','Pengaturan','Sumber'],s.auditFilter.kind)}
-      ${select('Pengguna','user',[['','Semua pengguna'], ...users],s.auditFilter.user)}
-      </form>${rows.length ? rows.map(entry => `<div class="r-list-row"><div><strong>${esc(entry.message)}</strong>
-        <small>${esc(entry.user)} · ${entry.kind}</small></div><time>${esc(entry.time)}</time></div>`).join('') :
-        empty('Belum ada aktivitas yang cocok.') }`);
-}
 function settings(s) {
-  return heading('Settings','Pengaturan transkripsi, validasi, dan output produksi.') +
-    pair(card('AI & validasi',group(
+  return heading('Settings','Pengaturan transkripsi dan output produksi.') +
+    pair(card('Transkripsi',group(
       select('Bahasa transkripsi','language',[['id','Bahasa Indonesia'],['en','English']],s.settings.language,disabled(s.canEdit)),
-      input('Penanganan audio tidak jelas','quality','Review manual','text','readonly'),
-      input('Field wajib','required','Unit, EXC, Load, Material, Time','text','readonly'),
       input('Zona waktu','zone','WIB (Asia/Jakarta)','text','readonly')) +
       actions(button('Uji koneksi STT','test-provider','plug','',!s.canEdit))),
     card('Data & export',group(select('Format default','defaultFormat',FORMATS,s.settings.format,disabled(s.canEdit))) +
@@ -516,14 +344,8 @@ function settings(s) {
 }
 
 export const screens = {
-  dashboard, live, review, record:reviewRecord, data:production, import:importCenter, upload:dataUpload, mapping,
-  'data-preview':dataPreview, 'data-result':dataResult, audio:audioUpload, 'audio-processing':audioProcessing,
-  'audio-result':audioResult, export:exportSetup, 'export-preview':exportPreview, sources, 'add-source':sourceForm,
-  history, audit, settings,
+  dashboard, live, record, data:production, export:exportSetup,
+  'export-preview':exportPreview, sources, 'add-source':sourceForm, settings,
 };
 
-export const topLevel = {
-  upload:'import', mapping:'import', 'data-preview':'import', 'data-result':'import',
-  audio:'import','audio-processing':'import','audio-result':'import',record:'review',
-  'export-preview':'export','add-source':'sources',
-};
+export const topLevel = { 'export-preview':'export', 'add-source':'sources' };

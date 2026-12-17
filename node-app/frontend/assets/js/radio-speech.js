@@ -1,4 +1,7 @@
-const IDLE = { tone:'', label:'Siap', message:'Mulai dengarkan untuk mencatat percakapan produksi otomatis.', interim:'', offerInstall:false };
+import { createFileTranscriber } from './radio-file-stt.js';
+import { createHourlyRecorder } from './radio-hourly.js';
+
+const IDLE = { tone:'', label:'Siap', message:'Klik Mulai transkripsi, lalu bicara ke mikrofon.', interim:'' };
 const ERRORS = {
   'language-not-supported':'Paket pengenalan bahasa ini belum tersedia di browser.',
   'audio-capture':'Browser kehilangan akses ke input audio. Sambungkan kembali receiver.',
@@ -14,7 +17,8 @@ export function createLiveSpeech({ onState, onTransmission, getHints }) {
   let finalizeTimer;
   let pending = [];
   let beganAt;
-  let pendingInstall;
+  let local;
+  let metadata;
   let state = IDLE;
   let useHints = true;
 
@@ -41,8 +45,7 @@ export function createLiveSpeech({ onState, onTransmission, getHints }) {
     }));
     onTransmission({
       text:primary.join(' '), alternatives,
-      confidence:Math.min(...segments.map(segment => segment.confidence)),
-      receivedAt,
+      receivedAt, metadata,
     });
     publish({interim:''});
   }
@@ -54,29 +57,41 @@ export function createLiveSpeech({ onState, onTransmission, getHints }) {
     const active = engine;
     engine = undefined;
     active?.abort();
+    local?.stop();
+    local = undefined;
     pending = [];
     beganAt = undefined;
-    pendingInstall = undefined;
     publish(IDLE);
   }
 
   function fail(message) {
-    publish({tone:'warning',label:'Transkripsi berhenti',message,interim:'',offerInstall:false});
+    publish({tone:'warning',label:'Transkripsi berhenti',message,interim:''});
   }
 
-  function listen(track, lang, quality, token) {
+  function fallback(track, language, hasMeter, token) {
+    if (token !== generation || track.readyState !== 'live' || local) return;
+    const captureMetadata = metadata;
+    local = whisperSpeech({
+      language, hasMeter,
+      onTransmission: result => onTransmission({...result,metadata:captureMetadata}),
+      publish: state => { if (token === generation) publish(state); },
+    });
+    try { local.start(track); }
+    catch (error) { fail(error.message); }
+  }
+
+  function listen(track, language, lang, hasMeter, token) {
     if (token !== generation || track.readyState !== 'live') return;
     let session;
     try {
       session = new Recognition();
       session.lang = lang;
       session.processLocally = true;
-      if ('quality' in session) session.quality = quality;
       session.continuous = true;
       session.interimResults = true;
       session.maxAlternatives = 3;
     } catch {
-      fail('Browser ini belum bisa mengenali suara dari input receiver.');
+      fallback(track,language,hasMeter,token);
       return;
     }
     let biased = false;
@@ -97,7 +112,7 @@ export function createLiveSpeech({ onState, onTransmission, getHints }) {
     session.onstart = () => {
       if (current()) publish({
         tone:'valid',label:'Mencatat',
-        message:'Ucapan dari receiver diubah menjadi record produksi.',interim:'',
+        message:'Bicara ke mikrofon atau receiver. Hasil akhir langsung masuk Production Data.',interim:'',
       });
     };
     session.onspeechstart = () => {
@@ -126,12 +141,12 @@ export function createLiveSpeech({ onState, onTransmission, getHints }) {
         beganAt ??= new Date();
         const alternatives = Array.from(result).slice(1, 3)
           .map(candidate => candidate.transcript?.trim()).filter(candidate => candidate && candidate !== text);
-        pending.push({text, alternatives, confidence:Number(result[0].confidence) || 0});
+        pending.push({text, alternatives});
       }
       const interim = [...pending.map(segment => segment.text), ...temporary].join(' ');
       publish({interim});
       clearTimeout(finalizeTimer);
-      if (pending.length) finalizeTimer = setTimeout(flush, temporary.length ? 3500 : 1250);
+      if (pending.length) finalizeTimer = setTimeout(flush, temporary.length ? 3500 : 700);
     };
     session.onerror = event => {
       if (!current() || event.error === 'no-speech') return;
@@ -141,7 +156,8 @@ export function createLiveSpeech({ onState, onTransmission, getHints }) {
       }
       retry = false;
       flush();
-      fail(ERRORS[event.error] || 'Pengenalan suara gagal. Hentikan audio lalu mulai lagi.');
+      if (event.error === 'not-allowed' || event.error === 'audio-capture') fail(ERRORS[event.error]);
+      else fallback(track,language,hasMeter,token);
     };
     session.onend = () => {
       if (!current()) return;
@@ -149,70 +165,107 @@ export function createLiveSpeech({ onState, onTransmission, getHints }) {
       flush();
       beganAt = undefined;
       if (retry && track.readyState === 'live') {
-        restartTimer = setTimeout(() => listen(track,lang,quality,token), 300);
+        restartTimer = setTimeout(() => listen(track,language,lang,hasMeter,token), 300);
       }
     };
     try { session.start(track); }
     catch {
       engine = undefined;
-      fail('Input audio ini belum didukung untuk transkripsi. Coba gunakan Chrome desktop terbaru.');
+      fallback(track,language,hasMeter,token);
     }
   }
 
-  async function install() {
-    const setup = pendingInstall;
-    if (!setup) return;
-    const {track,lang,token,options} = setup;
-    publish({label:'Mengunduh paket bahasa',message:'Browser sedang menyiapkan pengenalan suara. Biarkan Live Radio terbuka.',offerInstall:false});
-    try {
-      const installed = await Recognition.install(options);
-      if (token !== generation) return;
-      if (installed) {
-        pendingInstall = undefined;
-        listen(track,lang,options.quality,token);
-        return;
-      }
-    } catch {
-      if (token !== generation) return;
-    }
-    publish({label:'Perlu paket bahasa',message:'Klik Siapkan transkripsi untuk mengunduh paket bahasa di browser.',offerInstall:true});
-  }
-
-  async function start(track, language) {
+  async function start(track, language, hasMeter, captureMetadata) {
     stop();
+    metadata = captureMetadata;
     useHints = true;
-    if (!track || !Recognition?.available || !Recognition.install ||
-        !('processLocally' in Recognition.prototype)) {
-      fail('Gunakan Chrome desktop terbaru dengan pengenalan suara di perangkat.');
-      return;
-    }
     const token = generation;
     const lang = language === 'en' ? 'en-US' : 'id-ID';
-    const options = {langs:[lang],processLocally:true,quality:'dictation'};
-    publish({tone:'warning',label:'Menyiapkan',message:'Memeriksa paket bahasa di perangkat…'});
-    try {
-      let availability = await Recognition.available(options);
-      if (token !== generation) return;
-      if (availability === 'unavailable') {
-        options.quality = 'command';
-        availability = await Recognition.available(options);
-        if (token !== generation) return;
-      }
-      if (availability === 'unavailable') {
-        fail('Paket bahasa tidak tersedia untuk pengenalan suara di perangkat ini.');
-        return;
-      }
-      if (availability !== 'available') {
-        pendingInstall = {track,lang,token,options};
-        if (availability === 'downloading' || navigator.userActivation?.isActive) await install();
-        else publish({label:'Perlu paket bahasa',message:'Siapkan paket bahasa sekali untuk mulai mencatat dari receiver.',offerInstall:true});
-        return;
-      }
-      listen(track,lang,options.quality,token);
-    } catch {
-      if (token === generation) fail('Paket bahasa gagal diperiksa. Periksa dukungan browser lalu coba lagi.');
+    if (Recognition?.available && 'processLocally' in Recognition.prototype) {
+      publish({tone:'warning',label:'Menyiapkan',message:'Memeriksa paket bahasa di perangkat…'});
+      let available;
+      try { available = await Recognition.available({langs:[lang],processLocally:true,quality:'dictation'}); }
+      catch { /* Use the local audio model if the browser cannot check the language pack. */ }
+      if (available === 'available') return listen(track,language,lang,hasMeter,token);
     }
+    fallback(track,language,hasMeter,token);
   }
 
-  return { start, stop, install };
+  return { start, stop, audioLevel:db => local?.audioLevel(db) };
+}
+
+function whisperSpeech({ language, hasMeter, onTransmission, publish }) {
+  const listening = {tone:'valid',label:'Mendengarkan',message:'Hasil ditampilkan setelah jeda bicara. Penggunaan pertama menyiapkan model transkripsi di browser.',interim:''};
+  const signal = new AbortController().signal;
+  let recording = true;
+  let failed = false;
+  let firstVoiceAt = 0;
+  let lastVoiceAt = 0;
+  let voicedSamples = 0;
+  let queued = 0;
+  let pending = Promise.resolve();
+  const transcriber = createFileTranscriber(signal, update => publish({
+    tone:'warning', interim:'',
+    label:update.type === 'download' ? 'Menyiapkan model' : 'Mentranskripsi',
+    message:update.type === 'download' ? 'Mengunduh model transkripsi di browser · ' + update.progress + '%' : 'Mengubah ucapan menjadi teks…',
+  }));
+
+  function stop() {
+    recording = false;
+    recorder.stop();
+  }
+
+  function fail(message) {
+    failed = true;
+    stop();
+    publish({tone:'warning',label:'Transkripsi berhenti',message,interim:''});
+  }
+
+  const recorder = createHourlyRecorder({
+    clipMs:15000,
+    onError:fail,
+    onState(state) { if (!state.active) void pending.then(() => transcriber.close()); },
+    onClip(clip) {
+      const receivedAt = new Date(firstVoiceAt || clip.startedAt);
+      const hasVoice = !hasMeter || voicedSamples >= 2;
+      firstVoiceAt = lastVoiceAt = voicedSamples = 0;
+      if (hasVoice && !failed) {
+        if (queued >= 40) fail('Antrean transkripsi penuh. Tunggu hasil yang sudah masuk lalu mulai ulang audio.');
+        else {
+          queued++;
+          pending = pending.then(async () => {
+            try {
+              const file = new File([clip.blob],'live-radio.' + clip.extension,{type:clip.blob.type});
+              const text = await transcriber.transcribe(file,language,{allowEmpty:true});
+              if (text) onTransmission({text,receivedAt});
+            } catch (error) {
+              fail(error.message);
+            } finally {
+              queued--;
+              if (recording && !queued) publish(listening);
+            }
+          });
+        }
+      }
+    },
+  });
+
+  return {
+    start(track) {
+      recorder.start(track,{});
+      if (!failed) publish(listening);
+    },
+    stop,
+    audioLevel(db) {
+      if (!recording) return;
+      const now = Date.now();
+      if (db >= -48) {
+        firstVoiceAt ||= now;
+        lastVoiceAt = now;
+        voicedSamples++;
+      } else if (voicedSamples && now - lastVoiceAt >= 750) {
+        recorder.cut();
+      }
+    },
+  };
 }

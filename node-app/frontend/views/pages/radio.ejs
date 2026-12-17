@@ -1,11 +1,11 @@
 <% const menu=[
- ['dashboard','Dashboard','Home','home'],['live','Live Radio','Live','radio'],['import','Import Center','Import','upload'],
- ['review','Validation Queue','Review','check'],['data','Production Data','Data','table'],['export','Export Center','Export','download'],
- ['sources','Radio Sources','','radio'],['history','File History','','history'],['audit','Audit Log','','file'],['settings','Settings','','settings']
+ ['dashboard','Dashboard','Home','home'],['live','Live Radio','Live','radio'],
+ ['data','Production Data','Data','table'],['export','Export Center','Export','download'],
+ ['sources','Radio Sources','','radio'],['settings','Settings','','settings']
 ]; %>
 <section class="radio-workspace" id="radio-workspace" aria-label="Radio Operations"
   data-csrf="<%= csrf %>" data-edit="<%= canEditData %>" data-provider="<%= radioConfigured %>"
-  data-user="<%= user?.name||'Pengunjung' %>" data-user-id="<%= user?.id||'guest' %>" data-upload-limit="<%= radioUploadLimit %>" data-sample="<%= asset('audio/radio-sample-id.mp3') %>">
+  data-user-id="<%= user?.id||'guest' %>" data-sample="<%= asset('audio/radio-sample-id.mp3') %>">
   <header class="radio-mobile-header">
     <button type="button" class="r-button soft" data-drawer="open" aria-label="Buka menu radio" aria-controls="radio-nav" aria-expanded="false" data-icon="menu"></button>
     <span class="r-brand"><img src="<%= asset('radio-logo.svg') %>" alt="DH" width="96" height="38"><small>Radio</small></span>
@@ -37,7 +37,7 @@
   </div>
   <audio id="radio-live-output" preload="none" hidden></audio>
   <nav class="radio-bottom" aria-label="Navigasi mobile radio">
-    <% for(const key of ['dashboard','live','review','import','data','export']){ const [,,label,icon]=menu.find(item=>item[0]===key); %>
+    <% for(const [key,,label,icon] of menu.filter(item=>item[2])){ %>
       <button type="button" data-page="<%= key %>" data-icon="<%= key==='live'?'wave':icon %>"><span><%= label %></span></button>
     <% } %>
   </nav>

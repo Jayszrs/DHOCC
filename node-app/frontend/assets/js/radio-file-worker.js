@@ -38,8 +38,8 @@ self.addEventListener('message',async ({data}) => {
       language:data.language === 'en' ? 'en' : 'id',
       task:'transcribe', chunk_length_s:30, stride_length_s:5,
     });
-    const text = result.text?.trim();
-    if (!text) {
+    const text = result.text?.trim() || '';
+    if (!text && !data.allowEmpty) {
       self.postMessage({type:'error',message:'Ucapan belum terdeteksi di rekaman ini.'});
       return;
     }

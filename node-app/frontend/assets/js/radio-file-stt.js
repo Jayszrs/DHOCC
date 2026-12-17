@@ -66,14 +66,14 @@ export function createFileTranscriber(signal, onProgress) {
 
   return {
     close,
-    async transcribe(file,language) {
+    async transcribe(file,language,{allowEmpty = false} = {}) {
       signal.throwIfAborted();
       const samples = await decode(file);
       signal.throwIfAborted();
       worker ??= openWorker();
       return new Promise((resolve,reject) => {
         pending = {resolve,reject};
-        worker.postMessage({samples,language},[samples.buffer]);
+        worker.postMessage({samples,language,allowEmpty},[samples.buffer]);
       });
     },
   };

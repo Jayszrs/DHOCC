@@ -76,6 +76,7 @@ export function recordKey(record) {
 const DIGITS = { nol:'0', satu:'1', dua:'2', tiga:'3', empat:'4', lima:'5', enam:'6', tujuh:'7', delapan:'8', sembilan:'9' };
 const DIGIT_WORD = Object.keys(DIGITS).join('|');
 const PRODUCTION_FIELDS = REQUIRED_FIELDS.filter(field => field !== 'Time');
+export const hasProductionFields = row => PRODUCTION_FIELDS.some(field => Boolean(row[field]));
 const CODE_TOKEN = '(?:\\d{1,6}|kosong|' + DIGIT_WORD + ')\\b';
 const LOAD_TOKEN = '\\d{1,6}|sepuluh|sebelas|(?:' + DIGIT_WORD + ')(?:\\s+(?:belas|puluh(?:\\s+(?:' + DIGIT_WORD + '))?))?';
 const SPOKEN_TIME = new RegExp('\\b(?:jam|pukul|waktu)\\s+(' + LOAD_TOKEN + ')(?:\\s*[.\\-]\\s*|\\s+(?:lewat\\s+)?)(' +
@@ -137,27 +138,16 @@ export function extractProductionFields(transcript, fallbackTime = '') {
   };
 }
 
-export function liveProductionRecord(transcript, confidence, receivedTime, alternatives = []) {
+export function liveProductionRecord(transcript, receivedTime, alternatives = []) {
   const text = normalizeTranscript(transcript);
   const primary = productionCandidates(text);
   const secondary = alternatives.map(alternative => productionCandidates(normalizeTranscript(alternative)));
-  const conflicts = PRODUCTION_FIELDS.some(field => distinct([
-    ...primary[field], ...secondary.flatMap(candidate => candidate[field]),
-  ]).length > 1);
   const fields = {Time:recognizedTime(text) || receivedTime};
-  let supplemented = false;
 
   for (const field of PRODUCTION_FIELDS) {
-    fields[field] = unique(primary[field]);
-    if (conflicts || fields[field]) continue;
-    const alternative = unique(distinct(secondary.flatMap(candidate => candidate[field])));
-    if (alternative) {
-      fields[field] = alternative;
-      supplemented = true;
-    }
+    fields[field] = primary[field].length ? unique(primary[field])
+      : unique(distinct(secondary.flatMap(candidate => candidate[field])));
   }
 
-  if (!PRODUCTION_FIELDS.some(field => fields[field])) return null;
-  const valid = confidence >= 0.85 && !supplemented && !conflicts;
-  return normalizeRecord({...fields,Valid:valid ? 'Valid' : 'Noise'});
+  return hasProductionFields(fields) ? normalizeRecord({...fields,Valid:'Valid'}) : null;
 }

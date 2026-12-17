@@ -2,7 +2,7 @@
 export const HOUR=3600000;
 export const nextHour=now=>Math.floor(now/HOUR)*HOUR+HOUR;
 export const clipExtension=type=>type.includes('ogg')?'ogg':type.includes('mp4')?'m4a':'webm';
-export function createHourlyRecorder({onBatch,onState,onError,now=Date.now,Recorder=globalThis.MediaRecorder,clipMs=30000}){
+export function createHourlyRecorder({onBatch,onClip,onState=()=>{},onError,now=Date.now,Recorder=globalThis.MediaRecorder,clipMs=30000}){
   let session=null;
   function state(s){onState({active:!s.stopping,deadline:s.deadline,clips:s.clips.length,bytes:s.bytes});}
   function deliver(s,partial){
@@ -28,8 +28,12 @@ export function createHourlyRecorder({onBatch,onState,onError,now=Date.now,Recor
         const type=rec.mimeType||chunks[0]?.type||'audio/webm';
         const blob=new Blob(chunks,{type});
         if(blob.size){
-          s.clips.push({blob,startedAt,endedAt:now(),extension:clipExtension(type)});
-          s.bytes+=blob.size;
+          const clip={blob,startedAt,endedAt:now(),extension:clipExtension(type)};
+          if(onClip)onClip(clip);
+          else {
+            s.clips.push(clip);
+            s.bytes+=blob.size;
+          }
         }
         if(s.stopping){deliver(s,true);state(s);return;}
         if(now()>=s.deadline){deliver(s,false);s.deadline=nextHour(now());}
@@ -54,5 +58,7 @@ export function createHourlyRecorder({onBatch,onState,onError,now=Date.now,Recor
     session={stream:new MediaStream([track]),meta,deadline:nextHour(now()),clips:[],bytes:0,stopping:false};
     state(session);startClip(session);
   }
-  return {start,stop};
+  return {start,stop,cut(){
+    if(session?.rec?.state==='recording')session.rec.stop();
+  }};
 }

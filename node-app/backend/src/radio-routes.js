@@ -47,7 +47,7 @@ function sendSpreadsheet(res, name, format, rows) {
 
 export function radioRoutes(app, view) {
   app.get('/radio', (req, res) => view(req, res, 'radio', {
-    label: 'Radio Operations', radioConfigured: Boolean(providerEndpoint()), radioUploadLimit: LIMIT,
+    label: 'Radio Operations', radioConfigured: Boolean(providerEndpoint()),
   }));
 
   app.post('/radio/parse', editable, upload, csrf, (req, res) => {
@@ -81,7 +81,7 @@ export function radioRoutes(app, view) {
       return fail(res, 422, 'Format atau jumlah data tidak valid (maksimal 5.000 record per ekspor).');
     }
     const matrix = exportMatrix(rows);
-    if (matrix.length === 1) return fail(res, 422, 'Tidak ada record valid dalam cakupan ini.');
+    if (matrix.length === 1) return fail(res, 422, 'Tidak ada data produksi dalam cakupan ini.');
     sendSpreadsheet(res, 'radio-production', format, matrix);
   });
 

@@ -6,7 +6,14 @@ import {extractProductionFields,importTime,liveProductionRecord,matchesAudioRefe
 const valid={Unit:'dt2901',EXC:'ex4040',Load:'3',Material:'ob',Time:'11:42:08',Valid:'Valid'};
 test('normalizes valid record and notification',()=>{const r=normalizeRecord(valid);assert.equal(r.Unit,'DT2901');assert.equal(r.Valid,'Valid');assert.equal(r.Notifikasi,'—');});
 test('incomplete data cannot be exported as valid',()=>{assert.equal(normalizeRecord({...valid,Time:''}).Valid,'Incomplete');assert.equal(normalizeRecord({...valid,Load:'abc'}).Valid,'Incomplete');});
-test('only complete valid records are exported',()=>{assert.deepEqual(exportMatrix([valid,{...valid,Valid:'Noise'},{...valid,Valid:'Invalid'},{...valid,EXC:''}]),[HEADERS,['DT2901','EX4040',3,'OB','11:42:08','Valid','—']]);});
+test('production export keeps recognized fields from complete and partial records',()=>{
+  assert.deepEqual(exportMatrix([valid,{...valid,Valid:'Noise'},{...valid,Valid:'Invalid'},{...valid,EXC:'',Load:''},{Time:'11:42:08'}]),[
+    HEADERS,
+    ['DT2901','EX4040',3,'OB','11:42:08','Valid','—'],
+    ['DT2901','EX4040',3,'OB','11:42:08','Noise','!'],
+    ['DT2901','','','OB','11:42:08','Incomplete','!'],
+  ]);
+});
 
 test('import treats equivalent Excel and clock times as duplicates within a production shift', () => {
   const row = {...normalizeRecord({...valid,Time:importTime('0.5')}), date:'2026-11-29', site:'Site A', shift:'1'};
@@ -16,9 +23,9 @@ test('import treats equivalent Excel and clock times as duplicates within a prod
   assert.notEqual(recordKey(row), recordKey({...row, date:'2026-11-30'}));
 });
 
-test('explicit incomplete status requires dispatcher review even when fields are filled', () => {
+test('historical incomplete status is preserved in export even when fields are filled', () => {
   assert.equal(normalizeRecord({...valid, Valid:'incomplete'}).Valid, 'Incomplete');
-  assert.deepEqual(exportMatrix([{...valid, Valid:'incomplete'}]), [HEADERS]);
+  assert.equal(exportMatrix([{...valid, Valid:'incomplete'}])[1][5], 'Incomplete');
 });
 
 test('live radio recognizes spoken and numeric codes, material, and received time', () => {
@@ -26,16 +33,21 @@ test('live radio recognizes spoken and numeric codes, material, and received tim
   assert.deepEqual(extractProductionFields(spoken,'11:42:08'),{
     Unit:'DT2901', EXC:'EX4040', Load:'12', Material:'OB', Time:'11:42:08',
   });
-  assert.equal(liveProductionRecord(spoken,.97,'11:42:08').Valid,'Valid');
-  assert.equal(liveProductionRecord(spoken,.49,'11:42:08').Valid,'Noise');
+  assert.equal(liveProductionRecord(spoken,'11:42:08',['DT2902, EX4040, load lima, material coal']).Valid,'Valid');
 });
 
-test('live radio suppresses chatter and holds missing or conflicting fields for review', () => {
-  assert.equal(liveProductionRecord('Siap, masuk. Ganti.',.99,'11:42:08'),null);
-  const unclear = liveProductionRecord('DT2901, DT2902, EX4040, load tiga, material coal.',.99,'11:42:08');
+test('live radio saves unambiguous fields even when another field conflicts', () => {
+  assert.equal(liveProductionRecord('Siap, masuk. Ganti.','11:42:08'),null);
+  const unclear = liveProductionRecord('DT2901, DT2902, EX4040, load tiga, material coal.','11:42:08');
   assert.equal(unclear.Unit,'');
   assert.equal(unclear.Valid,'Incomplete');
-  assert.deepEqual(exportMatrix([unclear]),[HEADERS]);
+  assert.deepEqual(exportMatrix([unclear]),[HEADERS,['','EX4040',3,'COAL','11:42:08','Incomplete','!']]);
+});
+
+test('live radio fills a missing field from consistent recognition alternatives', () => {
+  const alternatives = ['DT2901 EX4040, load tiga, material OB','DT2901 EX 40 40, load tiga, material OB'];
+  assert.equal(liveProductionRecord('DT2901, load tiga, material OB','11:42:08',alternatives).EXC,'EX4040');
+  assert.equal(liveProductionRecord('DT2901, load tiga, material OB','11:42:08',[...alternatives,'EX4041']).EXC,'');
 });
 
 test('imported radio transcripts recognize spoken clock times and common numeric punctuation', () => {
@@ -49,7 +61,7 @@ test('imported radio transcripts recognize spoken clock times and common numeric
 test('short equipment IDs from misrecognized speech stay blank', () => {
   const fields=extractProductionFields('Ini unit DT291, Excavator AX-4-0. Load 3, Material OB. Waktu 11-42.');
   assert.deepEqual(fields,{Unit:'',EXC:'',Load:'3',Material:'OB',Time:'11:42'});
-  const live=liveProductionRecord('DT291, EX4040, load 3, material OB.',.99,'11:42:08');
+  const live=liveProductionRecord('DT291, EX4040, load 3, material OB.','11:42:08');
   assert.equal(live.Valid,'Incomplete');
 });
 

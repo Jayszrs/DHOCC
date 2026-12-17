@@ -22,7 +22,7 @@ function release(stream) {
   stream?.getTracks().forEach(track => track.stop());
 }
 
-export function createLiveMonitor(root, { icon, pauseRecordings, onInputStart, onInputStop }) {
+export function createLiveMonitor(root, { icon, pauseRecordings, onInputStart, onInputStop, onAudioLevel, canTranscribe }) {
   const output = root.querySelector('#radio-live-output');
   const media = navigator.mediaDevices;
   const supported = Boolean(media?.getUserMedia && 'srcObject' in output);
@@ -35,8 +35,7 @@ export function createLiveMonitor(root, { icon, pauseRecordings, onInputStart, o
   let generation = 0;
   let deviceRequest = 0;
   let lastSelect;
-  let mode='mic',context,graph,meterState,filterStatus='',lastClip=0;
-  let processing='live';
+  let mode='mic',context,graph,meterState,filterStatus='';
 
   function update() {
     const current = panel();
@@ -62,15 +61,14 @@ export function createLiveMonitor(root, { icon, pauseRecordings, onInputStart, o
     device.disabled = !supported || requesting || active;
     const preset=current.querySelector('[data-noise-preset]');
     preset.value=mode; preset.disabled=!supported||requesting||active;
-    const batchMode=current.querySelector('[data-processing-mode]');
-    if(batchMode){batchMode.value=processing;batchMode.disabled=!supported||requesting||active;}
+    for (const select of root.querySelectorAll('[data-form="live-filter"] select')) select.disabled = requesting || active;
     current.querySelector('[data-noise-status]').textContent=filterStatus||'Pilih profil sebelum mulai.';
     updateMeter();
     toggle.disabled = !supported;
     toggle.classList.toggle('primary', !requesting && !active);
     toggle.classList.toggle('danger', requesting || active);
     toggle.innerHTML = icon(requesting ? 'close' : active ? 'stop' : 'play') +
-      (requesting ? 'Batalkan' : active ? 'Hentikan audio' : 'Dengarkan langsung');
+      (requesting ? 'Batalkan' : active ? 'Hentikan audio' : canTranscribe ? 'Mulai transkripsi' : 'Dengarkan langsung');
 
     sound.hidden = !playing && phase !== 'ready';
     sound.innerHTML = icon(playing && !muted ? 'mute' : 'volume') +
@@ -117,7 +115,7 @@ export function createLiveMonitor(root, { icon, pauseRecordings, onInputStart, o
     output.muted = false;
     graph?.close();graph=undefined;
     if(context&&context.state!=='closed')void context.close().catch(()=>{});
-    context=undefined;meterState=undefined;filterStatus='';lastClip=0;
+    context=undefined;meterState=undefined;filterStatus='';
     release(stream);
     stream = undefined;
     phase = nextPhase;
@@ -181,7 +179,7 @@ export function createLiveMonitor(root, { icon, pauseRecordings, onInputStart, o
     const browserNoise=track.getSettings?.().noiseSuppression===true;
     if(ctx?.state==='running'){
       try{graph=buildGraph(ctx,captured,mode,value=>{
-        meterState=value;if(value.clipped)lastClip=Date.now();updateMeter();
+        meterState=value;updateMeter();onAudioLevel(value.db);
       });}catch{/* Browser capture remains available. */}
     }
     const processed=graph?.stream||captured;
@@ -190,7 +188,7 @@ export function createLiveMonitor(root, { icon, pauseRecordings, onInputStart, o
         graph?'Filter frekuensi + kompresor aktif':'Filter Web Audio tidak aktif'].join(' · ');
     output.muted=true;
     output.srcObject=processed;
-    onInputStart(processed.getAudioTracks()[0],processing);
+    onInputStart(processed.getAudioTracks()[0],Boolean(graph));
     void refreshDevices();
     await play(request);
   }
@@ -215,7 +213,6 @@ export function createLiveMonitor(root, { icon, pauseRecordings, onInputStart, o
   root.addEventListener('change', event => {
     if (event.target.matches('[data-monitor-device]')) selected = event.target.value;
     if(event.target.matches('[data-noise-preset]')&&!stream&&Object.hasOwn(presets,event.target.value)){mode=event.target.value;update();}
-    if(event.target.matches('[data-processing-mode]')&&!stream&&['live','hourly'].includes(event.target.value)){processing=event.target.value;update();}
   });
   media?.addEventListener('devicechange', () => {
     if (panel()) void refreshDevices();
@@ -228,6 +225,5 @@ export function createLiveMonitor(root, { icon, pauseRecordings, onInputStart, o
       void refreshDevices();
     },
     stop,
-    hasRecentClipping:()=>Boolean(lastClip&&Date.now()-lastClip<15000),
   };
 }

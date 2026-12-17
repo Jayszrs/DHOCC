@@ -61,6 +61,8 @@ test('JavaScript app parity using a real isolated PostgreSQL engine',async t=>{
       assert.equal(radio.text.match(/id="radio-nav"/g)?.length,1);
       assert.doesNotMatch(radio.text,/id="sidebar"/);
       assert.match(radio.text,/<a href="\/dashboard"[^>]*>Kembali ke DHOCC<\/a>/);
+      assert.doesNotMatch(radio.text,/data-page="(?:review|import|history|audit)"/);
+      assert.match(radio.text,/data-page="data"/);
 
       const dashboard=await client.get('/dashboard');
       assert.equal(dashboard.status,200);
