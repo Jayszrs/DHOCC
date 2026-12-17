@@ -51,6 +51,14 @@ test('live radio fills a missing field from consistent recognition alternatives'
   assert.equal(liveProductionRecord('DT2901, load tiga, material OB','11:42:08',[...alternatives,'EX4041']).EXC,'');
 });
 
+test('live radio extracts the full record from the Whisper transcription of the sample audio', () => {
+  const transcript = 'Dispacir, Unit DT2901. Excavator X 4040. Low 3, Material OB. Jam 11 lewat 42 menit.';
+  assert.deepEqual(liveProductionRecord(transcript,'12:00:00'),{
+    Unit:'DT2901',EXC:'EX4040',Load:'3',Material:'OB',Time:'11:42',Valid:'Valid',Notifikasi:'—',
+  });
+  assert.equal(liveProductionRecord('DT2901 EX4040, low 3, cek tekanan. Material OB.','12:00:00').Load,'');
+});
+
 test('imported radio transcripts recognize spoken clock times and common numeric punctuation', () => {
   const announcement='DT 2901, EX 4040, load tiga, material OB.';
   assert.equal(extractProductionFields(announcement+' Waktu sebelas empat puluh dua.').Time,'11:42');

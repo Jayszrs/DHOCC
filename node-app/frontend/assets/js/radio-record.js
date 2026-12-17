@@ -115,9 +115,11 @@ function recognizedTime(text) {
 
 function productionCandidates(text) {
   const units = codes(text,'d[ .]*t(?:[ .]*e)?|de +te','DT');
-  const excavators = codes(text,'e[ .]*x(?:[ .]*c)?|eks','EX');
-  const loads = [...text.matchAll(new RegExp('\\b(?:load|ritase)(?:\\s+|\\s*[:=]\\s*)(?:(?:ke|nomor|sebanyak)[ -]+)?(' + LOAD_TOKEN + ')\\b(?![.,]\\d)','g'))]
-    .map(([,phrase]) => loadNumber(phrase));
+  const excavators = codes(text,'e[ .]*x(?:[ .]*c)?|eks|(?:excavator|ekskavator|eskavator)(?:\\s+x)?','EX');
+  const loads = [...text.matchAll(new RegExp('\\b(load|ritase|muatan|low)(?:\\s+|\\s*[:=]\\s*)(?:(?:ke|nomor|sebanyak)[ -]+)?(' + LOAD_TOKEN + ')\\b(?![.,]\\d)','g'))]
+    .filter(match => match[1] !== 'low' || ((units.some(Boolean) || excavators.some(Boolean)) &&
+      /^[\s,.;]+material\b/.test(text.slice(match.index + match[0].length))))
+    .map(([, ,phrase]) => loadNumber(phrase));
   const materials = [...text.matchAll(/\b(o[ .-]*b|o +be|overburden|coal|batubara|batu bara)\b/g)]
     .map(([,material]) => material.startsWith('o') ? 'OB' : 'COAL');
   return {
