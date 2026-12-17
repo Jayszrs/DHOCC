@@ -23,7 +23,7 @@ async function decode(file) {
   return mono;
 }
 
-export function createFileTranscriber(signal, onProgress, { subtitle = false } = {}) {
+export function createFileTranscriber(signal, onProgress, { profile = 'recording' } = {}) {
   let worker;
   let pending;
 
@@ -69,7 +69,7 @@ export function createFileTranscriber(signal, onProgress, { subtitle = false } =
     worker ??= openWorker();
     return new Promise((resolve,reject) => {
       pending = {resolve,reject};
-      worker.postMessage({...message,subtitle},transfer);
+      worker.postMessage({...message,profile},transfer);
     });
   }
 

@@ -35,16 +35,17 @@ export function createWhisperSubtitles({context,language,publish,onTransmission}
   const finals = [];
   const previews = createFileTranscriber(signal, update => {
     if (update.type === 'download') publish({...PREPARING,message:'Mengunduh model subtitle · ' + update.progress + '%'});
-  },{subtitle:true});
+  },{profile:'subtitle'});
   const transcriber = createFileTranscriber(signal, update => {
     if (update.type === 'download' && finals.length && previewReady) {
       publish({...LISTENING,message:'Menyiapkan hasil akhir · ' + update.progress + '%'});
     }
-  });
+  },{profile:'live'});
   let preRoll = [];
   let floor = -69;
   let clip;
   let latest;
+  let previewFinal;
   let caption;
   let source;
   let input;
@@ -52,6 +53,7 @@ export function createWhisperSubtitles({context,language,publish,onTransmission}
   let finalReady = false;
   let finalBusy = false;
   let previewReady = false;
+  let previewUnavailable = false;
   let previewBusy = false;
 
   function disconnect() {
@@ -65,7 +67,9 @@ export function createWhisperSubtitles({context,language,publish,onTransmission}
   }
 
   function closeWhenDone() {
-    if (!capturing && !finalBusy && !finals.length) transcriber.close();
+    if (capturing) return;
+    if (!previewBusy && !previewFinal) previews.close();
+    if (!finalBusy && !finals.length) transcriber.close();
   }
 
   function fail(error) {
@@ -73,19 +77,31 @@ export function createWhisperSubtitles({context,language,publish,onTransmission}
     disconnect();
     finals.length = 0;
     clip = undefined;
+    previewFinal = undefined;
     previews.close();
     transcriber.close();
     publish({tone:'warning',label:'Transkripsi berhenti',message:error.message,interim:''});
   }
 
+  function stage(final) {
+    if (final.finished || !final.preview || final.staged === final.preview) return;
+    final.staged = final.preview;
+    if (latest === final) publish({interim:''});
+    onTransmission({text:final.preview,receivedAt:final.receivedAt,captureId:final.id,provisional:true});
+  }
+
   function enqueueFinal() {
     if (clip?.voiced >= 2) {
       clip.length = Math.min(clip.length,clip.lastVoice + Math.round(rate * 0.25));
+      clip.ended = true;
       finals.push(clip);
+      if (!previewUnavailable) previewFinal = clip;
+      stage(clip);
     }
     clip = undefined;
     if (finals.length >= 24) {
       disconnect();
+      previewFinal = undefined;
       previews.close();
       publish({tone:'warning',label:'Menyelesaikan transkripsi',message:'Antrean penuh. Tunggu hasil dari audio yang sudah ditangkap, lalu nyalakan mic kembali.'});
     }
@@ -101,11 +117,11 @@ export function createWhisperSubtitles({context,language,publish,onTransmission}
     }
     try {
       const samples = await whisperSamples(final,final.length,rate);
-      const maxTokens = Math.min(160,Math.ceil(final.length * 9 / rate) + 16);
+      const maxTokens = Math.min(96,Math.ceil(final.length * 5 / rate) + 16);
       const text = await transcriber.transcribeSamples(samples,language,{allowEmpty:true,maxTokens});
       final.finished = true;
       const fullText = text || final.preview;
-      if (fullText) onTransmission({text:fullText,receivedAt:final.receivedAt});
+      if (fullText) onTransmission({text:fullText,receivedAt:final.receivedAt,captureId:final.id});
       if (caption === final) {
         caption = undefined;
         publish({interim:''});
@@ -121,6 +137,8 @@ export function createWhisperSubtitles({context,language,publish,onTransmission}
 
   function previewFailed(error) {
     previewReady = false;
+    previewUnavailable = true;
+    previewFinal = undefined;
     previews.close();
     if (capturing && error.name !== 'AbortError') publish({
       tone:'warning',label:'Transkripsi aktif',message:'Subtitle sementara tidak tersedia. Hasil akhir tetap masuk Production Data.',interim:'',
@@ -128,21 +146,27 @@ export function createWhisperSubtitles({context,language,publish,onTransmission}
   }
 
   async function processPreview() {
-    if (!capturing || previewBusy || !previewReady || !clip || clip.voiced < 2 ||
-      clip.length - clip.previewed < rate * 1.4) return;
-    const next = clip;
+    if (previewBusy || !previewReady) return closeWhenDone();
+    let next = previewFinal?.finished ? undefined : previewFinal;
+    previewFinal = undefined;
+    const canPreview = clip?.voiced >= 2 && clip.length - clip.previewed >= rate * 1.4;
+    if (!next && canPreview) next = clip;
+    if (!next) return closeWhenDone();
     const length = next.length;
     next.previewed = length;
     previewBusy = true;
     try {
       const samples = await whisperSamples(next,length,rate);
-      if (!capturing) return;
+      if (!capturing && !next.ended) return;
       const maxTokens = Math.min(96,Math.ceil(length * 6 / rate) + 12);
       const text = await previews.transcribeSamples(samples,language,{allowEmpty:true,maxTokens});
-      if (capturing && latest === next && !next.finished && text) {
+      if (!next.finished && text) {
         next.preview = text;
-        caption = next;
-        publish({...LISTENING,interim:text});
+        if (next.ended) stage(next);
+        else if (capturing && latest === next) {
+          caption = next;
+          publish({...LISTENING,interim:text});
+        }
       }
     } catch (error) {
       previewFailed(error);
@@ -163,7 +187,7 @@ export function createWhisperSubtitles({context,language,publish,onTransmission}
     }
     if (!clip) {
       clip = {chunks:preRoll,length:preRoll.reduce((total,part) => total + part.length,0),
-        lastVoice:0,voiced:0,previewed:0,receivedAt:new Date()};
+        lastVoice:0,voiced:0,previewed:0,receivedAt:new Date(),id:Symbol()};
       latest = clip;
       preRoll = [];
     }
@@ -204,9 +228,9 @@ export function createWhisperSubtitles({context,language,publish,onTransmission}
 
   return {start,stop() {
     disconnect();
-    previews.close();
     enqueueFinal();
     void processFinal();
+    void processPreview();
     closeWhenDone();
   }};
 }

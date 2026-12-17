@@ -128,22 +128,33 @@ function renderLiveSpeech() {
   }
 }
 
-function saveLiveTransmission({text,alternatives,receivedAt,metadata}) {
+function saveLiveTransmission({text,alternatives,receivedAt,metadata,captureId,provisional = false}) {
   const time = clock.format(receivedAt).replaceAll('.',':');
-  const fields = liveProductionRecord(text,time,alternatives);
+  let fields = liveProductionRecord(text,time,alternatives);
+  const existing = captureId && s.rows.find(row => row.captureId === captureId);
+  if (existing && provisional && !fields) return;
+  if (fields && provisional) fields = normalizeRecord({...fields,Valid:'Incomplete'});
+  const row = fields ? {
+    ...fields, ...metadata, date:day.format(receivedAt), channel:metadata.channel || 'Receiver lokal',
+    transcript:text, source:'Live Radio', demo:false, receivedAt, captureId,
+  } : existing && {...existing,transcript:text};
   if (receivedAt >= (s.latestSpeech?.receivedAt ?? 0)) {
-    s.latestSpeech = {text,receivedAt,label:fields ? 'Masuk Production Data' : 'Transkrip tersedia',tone:fields ? 'valid' : ''};
+    const label = row ? provisional ? 'Masuk Production Data · melengkapi kolom' : 'Masuk Production Data' : 'Transkrip tersedia';
+    s.latestSpeech = {text,receivedAt,label,tone:row ? 'valid' : ''};
     renderLiveSpeech();
   }
-  if (!fields) return;
-  const row = {
-    ...fields, ...metadata, date:day.format(receivedAt), channel:metadata.channel || 'Receiver lokal',
-    transcript:text, source:'Live Radio', demo:false, receivedAt,
-  };
-  if (s.rows.some(other => !other.demo && recordKey(other) === recordKey(row))) return;
-  row.id = ++serial;
-  const index = s.rows.findIndex(other => other.demo || other.receivedAt <= receivedAt);
-  s.rows.splice(index === -1 ? s.rows.length : index,0,row);
+  if (!row) return;
+  const duplicate = s.rows.some(other => other !== existing && !other.demo && recordKey(other) === recordKey(row));
+  if (duplicate) {
+    if (provisional || !existing) return;
+    s.rows.splice(s.rows.indexOf(existing),1);
+  } else if (existing) {
+    Object.assign(existing,row);
+  } else {
+    row.id = ++serial;
+    const index = s.rows.findIndex(other => other.demo || other.receivedAt <= receivedAt);
+    s.rows.splice(index === -1 ? s.rows.length : index,0,row);
+  }
   if (s.settings.auto) exportDirty = true;
   if (s.page === 'data') {
     const current = $('.r-sheet-scroll');
@@ -156,6 +167,8 @@ function saveLiveTransmission({text,alternatives,receivedAt,metadata}) {
     if (action) sheet.querySelector('[data-action="' + action + '"]')?.focus({preventScroll:true});
     else if (focused === current) sheet.focus({preventScroll:true});
   } else if (s.page === 'dashboard' && !content.contains(document.activeElement)) {
+    render();
+  } else if (s.page === 'record' && s.selected === existing) {
     render();
   }
   const results = $('[data-live-results]');
