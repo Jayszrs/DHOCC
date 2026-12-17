@@ -47,10 +47,16 @@ const upload=multer({storage:multer.memoryStorage(),limits:{fileSize:10*1024*102
 export function createApp({ db:providedDb, storage:providedStorage, mailer:providedMailer, production=Boolean(process.env.VERCEL), activationHash=process.env.BOOTSTRAP_CODE_HASH || '', syncCctv=providedDb?null:createCctvSheetSync(), syncInventory=providedDb?null:createInventorySheetSync() }={}, app=express()) {
   app.disable('x-powered-by');app.set('trust proxy',production?1:false);app.set('views',path.join(ROOT,'frontend/views'));app.set('view engine','ejs');
   const pagePolicy="default-src 'self'; img-src 'self' blob: data: https://*.supabase.co https://services.arcgisonline.com https://server.arcgisonline.com https://tile.openstreetmap.org; connect-src 'self' blob: https://*.supabase.co; style-src 'self' 'unsafe-inline'; script-src 'self'; media-src 'self' blob: https://*.supabase.co; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
-  const radioWorkerPolicy="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://huggingface.co https://*.huggingface.co https://*.hf.co";
+  const radioWorkerPolicy="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self' https://huggingface.co https://*.huggingface.co https://*.hf.co";
+  const radioRuntimePolicy="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'";
   app.use((req,res,next)=>{
-    const policy=req.path==='/assets/js/radio-file-worker.js'?radioWorkerPolicy:pagePolicy;
+    const radioWorker=req.path==='/assets/js/radio-file-worker.js';
+    const radioRuntime=req.path==='/assets/js/vendor/radio-asr-3.8.1/ort-wasm-simd-threaded.jsep.mjs';
+    const radioPage=req.path==='/radio'||req.path==='/radio/';
+    const policy=radioWorker?radioWorkerPolicy:radioRuntime?radioRuntimePolicy:pagePolicy;
     res.set({'X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'same-origin','Cache-Control':'no-store','Content-Security-Policy':policy});
+    if(radioPage||radioWorker||radioRuntime) res.set('Cross-Origin-Embedder-Policy','require-corp');
+    if(radioPage) res.set('Cross-Origin-Opener-Policy','same-origin');
     next();
   });
   const scriptRoot=path.join(ROOT,'frontend/assets/js'),scriptCache=new Map();

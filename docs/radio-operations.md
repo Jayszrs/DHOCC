@@ -13,6 +13,8 @@ Transkripsi berjalan di perangkat. Ucapan masuk ke kolom Transkrip di Production
 
 Monitor mulai dibisukan untuk mencegah umpan balik. Profil mikrofon meminta noise suppression browser. Profil kabel memakai pengaturan input line-in. Filter Web Audio dan meter tersedia jika browser mengaktifkan pemrosesan audio. Hentikan audio sebelum mengganti profil.
 
+Live Radio memprioritaskan model subtitle saat mulai dan menjalankan model final dengan beberapa thread CPU jika browser mendukungnya. Tambahan ucapan memicu pembaruan subtitle.
+
 ## Production Data dan ekspor
 
 Lembar produksi menampilkan Transkrip, Unit, EXC, Load, Material, Time, Valid, dan Notifikasi. Gunakan filter tanggal, site, shift, material, status, atau pencarian unit dan ucapan. Klik Unit untuk membuka detail transmisi. Tombol **Export Excel** dan **Export CSV** mengunduh hasil beserta transkrip sesuai filter. Contoh simulasi dikecualikan dari ekspor.

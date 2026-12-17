@@ -4,6 +4,7 @@ import { measure } from './radio-noise.js';
 const LISTENING = {tone:'valid',label:'Mendengarkan',message:'Ucapan tampil di subtitle dan Production Data saat dikenali.'};
 const PREPARING = {tone:'warning',label:'Menyiapkan model',message:'Menyiapkan subtitle di browser. Ucapanmu tetap ditangkap.'};
 const SAMPLE_RATE = 16000;
+const SUBTITLE_HEAD_START_MS = 8000;
 
 async function whisperSamples(clip, length, rate) {
   const OfflineContext = window.OfflineAudioContext ?? window.webkitOfflineAudioContext;
@@ -50,6 +51,8 @@ export function createWhisperSubtitles({context,language,publish,onTransmission,
   let source;
   let input;
   let capturing = true;
+  let finalStarted = false;
+  let finalWarmup;
   let finalReady = false;
   let finalBusy = false;
   let previewReady = false;
@@ -69,7 +72,10 @@ export function createWhisperSubtitles({context,language,publish,onTransmission,
   function closeWhenDone() {
     if (capturing) return;
     if (!previewBusy && !previewFinal) previews.close();
-    if (!finalBusy && !finals.length) transcriber.close();
+    if (!finalBusy && !finals.length) {
+      clearTimeout(finalWarmup);
+      transcriber.close();
+    }
   }
 
   function fail(error) {
@@ -78,6 +84,7 @@ export function createWhisperSubtitles({context,language,publish,onTransmission,
     finals.length = 0;
     clip = undefined;
     previewFinal = undefined;
+    clearTimeout(finalWarmup);
     previews.close();
     transcriber.close();
     publish({tone:'warning',label:'Transkripsi berhenti',message:error.message,interim:''});
@@ -152,13 +159,16 @@ export function createWhisperSubtitles({context,language,publish,onTransmission,
 
   async function processPreview() {
     if (previewBusy || !previewReady) return closeWhenDone();
-    let next = previewFinal?.finished ? undefined : previewFinal;
+    const ended = previewFinal;
     previewFinal = undefined;
-    const canPreview = clip?.voiced >= 2 && clip.length - clip.previewed >= rate * 1.4;
-    if (!next && canPreview) next = clip;
+    // A pause adds samples without adding speech. Use the last voiced sample
+    // to avoid decoding the same sentence again when it leaves the buffer.
+    const needsEnding = ended && !ended.finished && (!ended.preview || ended.lastVoice - ended.previewed >= rate * 0.35);
+    const canPreview = clip?.voiced >= 2 && clip.lastVoice - clip.previewed >= rate * (clip.previewed ? 1.7 : 1.3);
+    const next = needsEnding ? ended : canPreview ? clip : undefined;
     if (!next) return closeWhenDone();
-    const length = next.length;
-    next.previewed = length;
+    const length = Math.min(next.length,next.lastVoice + Math.round(rate * 0.25));
+    next.previewed = next.lastVoice;
     previewBusy = true;
     try {
       const samples = await whisperSamples(next,length,rate);
@@ -207,6 +217,16 @@ export function createWhisperSubtitles({context,language,publish,onTransmission,
     void processFinal();
   }
 
+  function prepareFinal() {
+    clearTimeout(finalWarmup);
+    if (finalStarted || (!capturing && !finals.length)) return;
+    finalStarted = true;
+    void transcriber.prepare().then(() => {
+      finalReady = true;
+      void processFinal();
+    }).catch(fail);
+  }
+
   async function start(track) {
     publish({...PREPARING,interim:''});
     const url = new URL('./radio-pcm-worklet.js',import.meta.url);
@@ -220,15 +240,14 @@ export function createWhisperSubtitles({context,language,publish,onTransmission,
     input.port.onmessage = receive;
     source.connect(input);
     input.connect(context.destination);
+    // Give the small subtitle download priority without blocking the final
+    // model indefinitely if its network request stalls.
+    finalWarmup = setTimeout(prepareFinal,SUBTITLE_HEAD_START_MS);
     void previews.prepare().then(() => {
       previewReady = true;
       if (capturing) publish(LISTENING);
       void processPreview();
-    }).catch(previewFailed);
-    void transcriber.prepare().then(() => {
-      finalReady = true;
-      void processFinal();
-    }).catch(fail);
+    }).catch(previewFailed).then(prepareFinal);
   }
 
   return {start,stop() {

@@ -11,7 +11,10 @@ env.backends.onnx.wasm.numThreads = 1;
 env.backends.onnx.wasm.proxy = false;
 
 let transcriber;
-function prepareModel([model,revision]) {
+function prepareModel([model,revision], threads) {
+  if (!transcriber && self.crossOriginIsolated && Number.isInteger(threads)) {
+    env.backends.onnx.wasm.numThreads = Math.min(4,Math.max(1,threads));
+  }
   transcriber ??= pipeline('automatic-speech-recognition',model,{
     revision, dtype:'q8', device:'wasm',
     progress_callback(event) {
@@ -57,7 +60,7 @@ async function recognizeSpeech(recognize, data) {
 
 self.addEventListener('message',async ({data}) => {
   let recognize;
-  try { recognize = await prepareModel(MODELS[data.profile] ?? MODELS.recording); }
+  try { recognize = await prepareModel(MODELS[data.profile] ?? MODELS.recording,data.threads); }
   catch (error) {
     console.error('Radio transcription model could not load:',error);
     self.postMessage({type:'error',message:'Model transkripsi gagal dimuat. Periksa internet, lalu coba Mulai transkripsi lagi.'});

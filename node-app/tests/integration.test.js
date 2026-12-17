@@ -30,12 +30,19 @@ test('JavaScript app parity using a real isolated PostgreSQL engine',async t=>{
       assert.equal((await request(app).get('/assets/../backend/src/auth.js')).status,303);
     });
     await t.test('file transcription worker can fetch model weights without widening the page policy',async()=>{
+      const radio=await request(app).get('/radio');
+      assert.equal(radio.headers['cross-origin-opener-policy'],'same-origin');
+      assert.equal(radio.headers['cross-origin-embedder-policy'],'require-corp');
       const worker=await request(app).get('/assets/js/radio-file-worker.js');
       assert.equal(worker.status,200);
       const deploy=JSON.parse(await readFile(new URL('../vercel.json',import.meta.url),'utf8'));
       const hosted=deploy.headers.find(rule=>rule.source==='/assets/js/radio-file-worker.js');
       assert.equal(worker.headers['content-security-policy'],hosted.headers[0].value);
       assert.match(worker.headers['content-security-policy'],/wasm-unsafe-eval.*huggingface\.co/);
+      assert.equal(worker.headers['cross-origin-embedder-policy'],'require-corp');
+      const runtime=await request(app).get('/assets/js/vendor/radio-asr-3.8.1/ort-wasm-simd-threaded.jsep.mjs');
+      assert.equal(runtime.status,200);
+      assert.equal(runtime.headers['cross-origin-embedder-policy'],'require-corp');
       const page=await request(app).get('/setup');
       assert.doesNotMatch(page.headers['content-security-policy'],/wasm-unsafe-eval|huggingface\.co/);
     });

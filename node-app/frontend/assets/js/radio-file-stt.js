@@ -77,9 +77,22 @@ export function createFileTranscriber(signal, onProgress, { profile = 'recording
     return send({samples,language,allowEmpty,maxTokens,prompt},[samples.buffer]);
   }
 
+  async function prepare() {
+    const threads = profile === 'recording' && globalThis.crossOriginIsolated
+      ? Math.max(1,Math.min(4,Math.floor((navigator.hardwareConcurrency || 2) / 2))) : 1;
+    try {
+      await send({type:'prepare',threads});
+    } catch (error) {
+      if (threads === 1 || error.name === 'AbortError') throw error;
+      worker?.terminate();
+      worker = undefined;
+      await send({type:'prepare',threads:1});
+    }
+  }
+
   return {
     close,
-    prepare: () => send({type:'prepare'}),
+    prepare,
     transcribeSamples,
     async transcribe(file,language,options) {
       signal.throwIfAborted();
