@@ -1,7 +1,7 @@
 import { env, pipeline } from './vendor/radio-asr-3.8.1/transformers.min.js';
 
-const MODEL = 'Xenova/whisper-small';
-const REVISION = '2d67713f236afa48a18992566e7647f6ca848e13';
+const STANDARD = ['Xenova/whisper-small','2d67713f236afa48a18992566e7647f6ca848e13'];
+const SUBTITLE = ['Xenova/whisper-tiny','5332fcc35e32a33b86612b9a57a89be7906102b1'];
 env.allowLocalModels = false;
 env.useBrowserCache = typeof caches !== 'undefined';
 env.backends.onnx.wasm.wasmPaths = new URL('./vendor/radio-asr-3.8.1/', import.meta.url).href;
@@ -9,9 +9,9 @@ env.backends.onnx.wasm.numThreads = 1;
 env.backends.onnx.wasm.proxy = false;
 
 let transcriber;
-function prepareModel() {
-  transcriber ??= pipeline('automatic-speech-recognition',MODEL,{
-    revision:REVISION, dtype:'q8', device:'wasm',
+function prepareModel([model,revision]) {
+  transcriber ??= pipeline('automatic-speech-recognition',model,{
+    revision, dtype:'q8', device:'wasm',
     progress_callback(event) {
       if (event.status === 'progress' && event.total >= 1000000) {
         self.postMessage({type:'download', part:event.file, progress:Math.floor(event.progress)});
@@ -26,7 +26,7 @@ function prepareModel() {
 
 self.addEventListener('message',async ({data}) => {
   let recognize;
-  try { recognize = await prepareModel(); }
+  try { recognize = await prepareModel(data.subtitle ? SUBTITLE : STANDARD); }
   catch (error) {
     console.error('Radio transcription model could not load:',error);
     self.postMessage({type:'error',message:'Model transkripsi gagal dimuat. Periksa internet, lalu coba Mulai transkripsi lagi.'});
@@ -41,6 +41,7 @@ self.addEventListener('message',async ({data}) => {
     const result = await recognize(data.samples,{
       language:data.language === 'en' ? 'en' : 'id',
       task:'transcribe', chunk_length_s:30, stride_length_s:5,
+      ...(data.maxTokens ? {max_new_tokens:data.maxTokens} : {}),
     });
     const text = result.text?.trim() || '';
     if (!text && !data.allowEmpty) {

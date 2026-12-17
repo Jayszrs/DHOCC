@@ -23,7 +23,7 @@ async function decode(file) {
   return mono;
 }
 
-export function createFileTranscriber(signal, onProgress) {
+export function createFileTranscriber(signal, onProgress, { subtitle = false } = {}) {
   let worker;
   let pending;
 
@@ -69,12 +69,12 @@ export function createFileTranscriber(signal, onProgress) {
     worker ??= openWorker();
     return new Promise((resolve,reject) => {
       pending = {resolve,reject};
-      worker.postMessage(message,transfer);
+      worker.postMessage({...message,subtitle},transfer);
     });
   }
 
-  function transcribeSamples(samples,language,{allowEmpty = false} = {}) {
-    return send({samples,language,allowEmpty},[samples.buffer]);
+  function transcribeSamples(samples,language,{allowEmpty = false, maxTokens} = {}) {
+    return send({samples,language,allowEmpty,maxTokens},[samples.buffer]);
   }
 
   return {
