@@ -6,7 +6,7 @@ Buka **Radio Operations** dari sidebar DHOCC atau akses `/radio`. Akun dengan ak
 
 1. Pilih site, shift, dan channel di Live Radio.
 2. Gunakan mikrofon perangkat, atau sambungkan receiver melalui line-in atau USB audio interface. Pilih input dan profil audio.
-3. Klik **Mulai transkripsi** dan izinkan browser mengakses input. Contoh laporan: “DT dua sembilan nol satu, EX empat nol empat nol, load tiga, material OB.”
+3. Klik **Mulai transkripsi** dan izinkan browser mengakses input. Coba ucapkan “DT dua sembilan nol satu, EX empat nol empat nol, load tiga, material OB.”
 4. Buka **Production Data** untuk melihat hasil. Jika waktu tidak disebut, kolom Time memakai waktu penerimaan dalam WIB. Kolom yang belum terbaca tetap kosong dan tersedia di lembar produksi serta hasil ekspor.
 
 Transkripsi berjalan di perangkat. Paket pengenalan suara yang tersedia di browser menampilkan teks sementara saat bicara. Jika paket belum tersedia, model Whisper lokal menampilkan teks setelah jeda bicara. Penggunaan pertama jalur Whisper mengunduh model sekitar 250 MB beserta runtime yang belum tersimpan. Proses audio berhenti saat meninggalkan Live Radio.

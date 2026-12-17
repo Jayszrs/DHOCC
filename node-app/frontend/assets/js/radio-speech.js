@@ -222,7 +222,7 @@ function whisperSpeech({ language, hasMeter, onTransmission, publish }) {
   }
 
   const recorder = createHourlyRecorder({
-    clipMs:15000,
+    clipMs:20000,
     onError:fail,
     onState(state) { if (!state.active) void pending.then(() => transcriber.close()); },
     onClip(clip) {
@@ -263,7 +263,7 @@ function whisperSpeech({ language, hasMeter, onTransmission, publish }) {
         firstVoiceAt ||= now;
         lastVoiceAt = now;
         voicedSamples++;
-      } else if (voicedSamples && now - lastVoiceAt >= 750) {
+      } else if (voicedSamples && now - lastVoiceAt >= 1650) {
         recorder.cut();
       }
     },

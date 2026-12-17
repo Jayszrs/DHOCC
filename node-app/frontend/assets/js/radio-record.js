@@ -114,7 +114,7 @@ function recognizedTime(text) {
 }
 
 function productionCandidates(text) {
-  const units = codes(text,'d[ .]*t|de +te','DT');
+  const units = codes(text,'d[ .]*t(?:[ .]*e)?|de +te','DT');
   const excavators = codes(text,'e[ .]*x(?:[ .]*c)?|eks','EX');
   const loads = [...text.matchAll(new RegExp('\\b(?:load|ritase)(?:\\s+|\\s*[:=]\\s*)(?:(?:ke|nomor|sebanyak)[ -]+)?(' + LOAD_TOKEN + ')\\b(?![.,]\\d)','g'))]
     .map(([,phrase]) => loadNumber(phrase));

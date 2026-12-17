@@ -34,6 +34,7 @@ test('live radio recognizes spoken and numeric codes, material, and received tim
     Unit:'DT2901', EXC:'EX4040', Load:'12', Material:'OB', Time:'11:42:08',
   });
   assert.equal(liveProductionRecord(spoken,'11:42:08',['DT2902, EX4040, load lima, material coal']).Valid,'Valid');
+  assert.equal(liveProductionRecord('Dispacir, Unit DTE 2901.','11:42:08').Unit,'DT2901');
 });
 
 test('live radio saves unambiguous fields even when another field conflicts', () => {
