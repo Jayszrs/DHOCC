@@ -1,3 +1,42 @@
-<section class="panel occ-meetings" aria-labelledby="occ-meetings-title"><div class="section-heading"><div><h3 id="occ-meetings-title">Jadwal meeting OCC</h3><p>Ruang OCC Jakarta Head Office · seluruh waktu WIB</p></div><% if(showDataActions){ %><a class="btn primary" href="<%= url('occ-meeting-form',{day:meetingDay}) %>">Jadwalkan meeting</a><% } %></div>
-<form method="get" action="<%= url('occ-dashboard') %>" class="meeting-day-filter"><label>Tanggal meeting<input type="date" name="meeting_date" value="<%= meetingDay %>" required></label><button type="submit" class="subtle-button">Lihat jadwal</button></form>
-<% if(!meetings.length){ %><div class="meeting-empty"><strong>Belum ada meeting pada <%= dateId(meetingDay) %></strong><p>Jadwal yang disimpan beserta link meeting akan tampil di sini.</p></div><% } else { %><ol class="meeting-list"><% for(const meeting of meetings){ %><li><div class="meeting-time"><strong><%= meetingTime(meeting.start_at) %>–<%= meetingTime(meeting.end_at) %></strong><small>WIB</small></div><div class="meeting-info"><h4><%= meeting.title %></h4><button class="table-action meeting-room-preview" type="button" data-room-preview-meeting="<%= meeting.id %>">Pratinjau di ruangan</button><% if(meeting.notes){ %><p><%= meeting.notes %></p><% } %><% if(meeting.meeting_url){ %><a class="table-action" href="<%= meeting.meeting_url %>" target="_blank" rel="noopener noreferrer">Buka link meeting ↗</a><% }else if(meeting.hasMeetingLink){ %><a class="table-action" href="<%= url('login') %>">Buka link meeting</a><% }else{ %><span class="muted">Link meeting belum ditambahkan</span><% } %></div><% if(showDataActions){ %><a class="subtle-button" href="<%= url('occ-meeting-form',{id:meeting.id}) %>">Edit jadwal</a><% } %></li><% } %></ol><% } %></section>
+<%
+const {month,previous,next,meetings}=agenda;
+const calendarUrl=params=>url('occ-dashboard',{...occFilters,meeting_date:meetingDay,...params});
+const newDay=meetingDay.startsWith(month.id)?meetingDay:month.first;
+%>
+<section class="panel occ-meetings" id="occ-agenda" aria-labelledby="occ-meetings-title">
+ <div class="section-heading">
+  <div><h3 id="occ-meetings-title">Agenda Ruang OCC</h3><p>Jakarta Head Office · Lantai 32</p></div>
+  <% if(showDataActions){ %><a class="btn primary" href="<%= url('occ-meeting-form',{day:newDay}) %>">Tambah jadwal</a><% } %>
+ </div>
+ <div class="occ-agenda-toolbar">
+  <div><h4><%= month.label %></h4><p><%= meetings.length %> jadwal penggunaan ruangan</p></div>
+  <nav class="occ-agenda-months" aria-label="Pilih bulan agenda">
+   <% if(previous.id>='1900-01'){ %><a class="subtle-button" href="<%= calendarUrl({meeting_month:previous.id}) %>#occ-agenda">‹ <%= previous.label %></a><% } %>
+   <% if(next.id<='9999-12'&&next.id>month.id){ %><a class="subtle-button" href="<%= calendarUrl({meeting_month:next.id}) %>#occ-agenda"><%= next.label %> ›</a><% } %>
+  </nav>
+ </div>
+ <% if(!meetings.length){ %>
+  <div class="meeting-empty">Belum ada jadwal pada <%= month.label %>.</div>
+ <% }else{ %>
+  <ul class="occ-agenda-grid">
+   <% for(const meeting of meetings){ const [first,last]=meetingDays(meeting); %>
+    <li class="occ-agenda-card<%= meeting.time_unspecified?' is-request':'' %>">
+     <div class="occ-agenda-card-heading">
+      <p class="occ-agenda-date"><%= meetingDateLabel(meeting) %></p>
+      <span class="occ-agenda-status"><%= meeting.time_unspecified?'Permintaan':'Terjadwal' %></span>
+     </div>
+     <h5><%= meeting.title %></h5>
+     <p class="occ-agenda-time"><%= meeting.time_unspecified?'Jam belum ditentukan':(first===last?`${meetingTime(meeting.start_at)}–${meetingTime(meeting.end_at)} WIB`:`Mulai ${meetingTime(meeting.start_at)} · selesai ${meetingTime(meeting.end_at)} WIB`) %></p>
+     <% if(meeting.notes){ %><p class="occ-agenda-notes"><%= meeting.notes %></p><% } %>
+     <% if(!meeting.time_unspecified||meeting.meeting_url||meeting.hasMeetingLink||canEditData){ %>
+     <div class="occ-agenda-actions">
+      <% if(!meeting.time_unspecified){ %><a class="table-action" href="<%= calendarUrl({meeting_date:first,meeting_month:month.id,meeting_preview:meeting.id}) %>#occ-room" data-room-preview-meeting="<%= meeting.id %>" data-room-preview-day="<%= first %>">Pratinjau 3D</a><% } %>
+      <% if(meeting.meeting_url){ %><a class="table-action" href="<%= meeting.meeting_url %>" target="_blank" rel="noopener noreferrer">Buka link meeting ↗</a><% }else if(meeting.hasMeetingLink){ %><a class="table-action" href="<%= url('login') %>">Masuk untuk buka link</a><% } %>
+      <% if(canEditData){ %><a class="table-action" href="<%= url('occ-meeting-form',{id:meeting.id}) %>">Edit jadwal</a><% } %>
+     </div>
+     <% } %>
+    </li>
+   <% } %>
+  </ul>
+ <% } %>
+</section>

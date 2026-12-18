@@ -27,12 +27,20 @@ for(const container of document.querySelectorAll('[data-fleet-scene]')){
  const reduced=matchMedia('(prefers-reduced-motion: reduce)');let paused=reduced.matches,visible=true,contextLost=false,raf=0,lastFrame=0,elapsed=0,width=1,height=1,perPage=12,page=0,entries=[],selectedId=String(data.selectedId??''),pixel=container.dataset.sceneStyle!=='smooth';
  let yaw=.38,pitch=.82,zoom=1,target=new THREE.Vector3(0,.5,0),targetGoal=target.clone(),zoomGoal=1,halfHeight=14,dragging=false,dragMoved=false,pointerStart=null;
  const defaults={yaw:kind==='occ'?.42:.38,pitch:kind==='occ'?.69:.82};
- const initialClock=jakartaClock();roomNow=kind==='occ'&&data.roomDay===initialClock.day;roomMinute=roomNow?initialClock.minute:480;
+ const initialClock=jakartaClock();
+ const previewMeeting=(data.meetings||[]).find(meeting=>String(meeting.id)===String(data.meetingPreview));
+ roomNow=kind==='occ'&&!previewMeeting&&data.roomDay===initialClock.day;
+ roomMinute=previewMeeting?jakartaClock(new Date(previewMeeting.start_at)).minute:roomNow?initialClock.minute:480;
  function setRoomMinute(value){roomNow=false;roomMinute=clamp(value,0,1439);roomState=null;update();}
  container.querySelector('[data-room-time]')?.addEventListener('input',event=>{const [h,m]=event.target.value.split(':').map(Number);if(Number.isFinite(h)&&Number.isFinite(m))setRoomMinute(h*60+m);});
  container.querySelector('[data-room-now]')?.addEventListener('click',()=>{const now=jakartaClock();if(now.day!==data.roomDay){location.href='/occ-dashboard?'+new URLSearchParams({meeting_date:now.day});return;}roomNow=true;roomMinute=now.minute;roomState=null;update();});
  for(const button of container.querySelectorAll('[data-room-preset]'))button.addEventListener('click',()=>setRoomMinute(Number(button.dataset.roomPreset)));
- container.closest('.occ-page')?.addEventListener('click',event=>{const button=event.target.closest('[data-room-preview-meeting]');if(!button)return;const meeting=(data.meetings||[]).find(m=>String(m.id)===button.dataset.roomPreviewMeeting);if(meeting){setRoomMinute(jakartaClock(new Date(meeting.start_at)).minute);container.scrollIntoView({behavior:reduced.matches?'instant':'smooth',block:'start'});}});
+ container.closest('.occ-page')?.addEventListener('click',event=>{
+  const link=event.target.closest('[data-room-preview-meeting]');
+  if(!link||link.dataset.roomPreviewDay!==data.roomDay||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+  const meeting=(data.meetings||[]).find(m=>String(m.id)===link.dataset.roomPreviewMeeting);
+  if(meeting){event.preventDefault();setRoomMinute(jakartaClock(new Date(meeting.start_at)).minute);container.scrollIntoView({behavior:reduced.matches?'instant':'smooth',block:'start'});}
+ });
  function updateRoom(dt=0){if(kind!=='occ'||!activity)return;if(roomNow)roomMinute=jakartaClock().minute;roomState=roomSchedule(data.roomDay,roomMinute,data.meetings||[]);const positions=activity.update(elapsed,dt,roomState,reduced.matches);for(const entry of pickEntries){if(!entry.object.person)continue;const pose=positions.get(entry.object.person.seat);if(pose){entry.proxy.visible=pose.visible;entry.proxy.userData.pickable=pose.visible;entry.proxy.position.set(pose.position[0],1.35,pose.position[2]);entry.object.position=[pose.position[0],1.35,pose.position[2]];}}
   container.dataset.roomActivity=roomState.activity;container.dataset.roomComputer=roomState.computer;container.dataset.roomPeriod=roomState.period;
   const signature=[roomMinute,roomState.activity,roomNow].join(':');if(signature===agendaSignature)return;agendaSignature=signature;

@@ -1,4 +1,4 @@
-import { HEADERS, RADIO_SITES, REQUIRED_FIELDS, SAMPLE_TRANSCRIPT } from './radio-record.js';
+import { PRODUCTION_COLUMNS, RADIO_SITES, SAMPLE_TRANSCRIPT, productionTime } from './radio-record.js';
 
 const paths = {
   home:'M3 10 12 3l9 7v10H3zM9 20v-7h6v7', radio:'M4 9h16v11H4zM6 9l12-5M7 13h5m-5 4h5m4-2h1',
@@ -65,16 +65,19 @@ const formatDate = date => date ? new Intl.DateTimeFormat('id-ID', {
   day:'numeric', month:'short', year:'numeric', timeZone:'UTC',
 }).format(new Date(date + 'T00:00:00Z')) : '';
 const disabled = editable => editable ? '' : 'disabled';
+const STATUS_COLUMNS = [['Valid','Valid'],['Notifikasi','Notifikasi']];
+const sheetValue = (row,field) => field === 'Time' ? productionTime(row.Time) : row[field];
 
 function fields(row) {
-  return group(...REQUIRED_FIELDS.map(field => input(field,field,row[field],'text','readonly')));
+  return group(...PRODUCTION_COLUMNS.map(([field,label]) => input(label,field,sheetValue(row,field),'text','readonly')));
 }
 function table(rows, { preview = false, emptyText = 'Tidak ada record yang cocok.', limit = 100 } = {}) {
   if (!rows.length) return empty(emptyText);
+  const columns = preview ? PRODUCTION_COLUMNS : [...PRODUCTION_COLUMNS, ...STATUS_COLUMNS];
   return `<div class="r-table-wrap" tabindex="0" role="region" aria-label="Tabel data radio"><table class="r-table"><thead><tr>
-    ${HEADERS.map(field => `<th scope="col">${field}</th>`).join('')}
-  </tr></thead><tbody>${rows.slice(0,limit).map(row => `<tr>${HEADERS.map(field => {
-    const value = esc(row[field] || '—');
+    ${columns.map(([,label]) => `<th scope="col">${label}</th>`).join('')}
+  </tr></thead><tbody>${rows.slice(0,limit).map(row => `<tr>${columns.map(([field]) => {
+    const value = esc(sheetValue(row,field) || (preview ? '' : '—'));
     if (field === 'Unit' && !preview) {
       return `<td><button class="r-link" type="button" data-action="record:${row.id}">${value}</button>${row.demo ? '<small>Contoh</small>' : ''}</td>`;
     }
@@ -86,7 +89,7 @@ function table(rows, { preview = false, emptyText = 'Tidak ada record yang cocok
 function recordCards(rows) {
   return `<div class="r-record-cards">${rows.map(row => `<article class="r-record-mobile">
     <div><button type="button" class="r-link" data-action="record:${row.id}">${esc(row.Unit || 'Unit belum diisi')}</button>${badge(row.Valid)}</div>
-    <p>${esc([row.EXC, row.Load && 'Load ' + row.Load, row.Material, row.Time].filter(Boolean).join(' · '))}</p>
+    <p>${esc([productionTime(row.Time), row.EXC, row.Load && row.Load + ' ritasi', row.Material].filter(Boolean).join(' · '))}</p>
   </article>`).join('')}</div>`;
 }
 function recordFilters(s) {
@@ -98,7 +101,7 @@ function recordFilters(s) {
     ${select('Shift','shift',[['','Semua shift'], ...SHIFTS],shift)}
     ${select('Status','status',[['','Semua status'],'Valid','Noise','Incomplete'],status)}
     ${select('Material','material',[['','Semua material'], ...materials],material)}
-    ${input('Unit / EXC / Transkrip','search',search,'search','placeholder="Cari unit atau ucapan"')}
+    ${input('DT / Unit, Loading EXA, atau Transkrip','search',search,'search','placeholder="Cari unit atau ucapan"')}
     ${actions(`<button class="r-button" type="submit">${icon('filter')}Terapkan</button>`,button('Reset','reset-filter','refresh'))}
   </form>`;
 }
@@ -259,7 +262,7 @@ function microphoneControls() {
   </div>`;
 }
 
-const SHEET_HEADERS = ['Transkrip', ...HEADERS];
+const SHEET_COLUMNS = [...PRODUCTION_COLUMNS, ['transcript','Transkrip'], ...STATUS_COLUMNS];
 export function productionSheet(s) {
   const rows = s.filteredRows();
   const visible = rows.slice(0,s.rowLimit);
@@ -269,20 +272,20 @@ export function productionSheet(s) {
     <div class="r-sheet-scroll" tabindex="0" role="region" aria-label="Tabel produksi">
       <table class="r-sheet-grid" aria-label="Lembar kerja produksi">
         <thead>
-          <tr class="r-sheet-letters" aria-hidden="true"><td></td>${SHEET_HEADERS.map((_,index) => `<td>${String.fromCharCode(65 + index)}</td>`).join('')}</tr>
-          <tr class="r-sheet-headers"><th scope="col" class="r-sheet-index">#</th>${SHEET_HEADERS.map(field => `<th scope="col">${field}</th>`).join('')}</tr>
+          <tr class="r-sheet-letters" aria-hidden="true"><td></td>${SHEET_COLUMNS.map((_,index) => `<td>${String.fromCharCode(65 + index)}</td>`).join('')}</tr>
+          <tr class="r-sheet-headers"><th scope="col" class="r-sheet-index">#</th>${SHEET_COLUMNS.map(([,label]) => `<th scope="col">${label}</th>`).join('')}</tr>
         </thead>
         <tbody>${visible.length ? visible.map((row,index) => `<tr><th scope="row" class="r-sheet-index">${index + 1}</th>
-          ${SHEET_HEADERS.map(field => {
-            if (field === 'Transkrip') {
+          ${SHEET_COLUMNS.map(([field]) => {
+            if (field === 'transcript') {
               return `<td class="r-sheet-transcript">${esc(row.transcript || (row.demo && row.id === 1 ? SAMPLE_TRANSCRIPT : ''))}</td>`;
             }
             if (field === 'Unit') {
               return `<td><button type="button" class="r-link r-sheet-unit" data-action="record:${row.id}" aria-label="Detail transmisi baris ${index + 1}${row.Unit ? ', ' + esc(row.Unit) : ''}">${esc(row.Unit) || '<span aria-hidden="true">⋯</span>'}</button></td>`;
             }
-            return `<td class="${field === 'Load' || field === 'Time' ? 'r-sheet-number' : ''}">${esc(row[field])}</td>`;
+            return `<td class="${field === 'Load' || field === 'Time' ? 'r-sheet-number' : ''}">${esc(sheetValue(row,field))}</td>`;
           }).join('')}</tr>`).join('') :
-          `<tr><td class="r-sheet-index"></td><td colspan="${SHEET_HEADERS.length}">Tidak ada data yang cocok.</td></tr>`}</tbody>
+          `<tr><td class="r-sheet-index"></td><td colspan="${SHEET_COLUMNS.length}">Tidak ada data yang cocok.</td></tr>`}</tbody>
       </table>
     </div>
     <div class="r-sheet-footer"><span>Produksi</span>
@@ -298,7 +301,8 @@ function production(s) {
 
 function exportSetup(s) {
   const { date, site, shift, format, auto } = s.export;
-  return heading('Export Center','Unduh data produksi dalam format Excel atau CSV.') +
+  return heading('Export Center','Unduh data produksi dalam format Excel atau CSV.',
+    actions(`<a class="r-button" href="/radio/template" download>${icon('table')}Template Excel</a>`)) +
     pair(card('Scope data',group(input('Tanggal produksi','date',date,'date'),
       select('Site','site',[['','Semua site'], ...RADIO_SITES],site),select('Shift','shift',[['','Semua shift'],...SHIFTS],shift),
       select('Format','format',FORMATS,format)) +

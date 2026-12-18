@@ -1,7 +1,7 @@
 import {OccRepository,occFilters,blankOccAsset,OCC_ITEMS,OCC_CCTV_SITES,OCC_STATUSES,OCC_CCTV_STATUSES,OCC_ASSET_AVAILABILITY,OCC_CONDITIONS,OCC_SOURCE_URL,occStatusSummary,occStatusTone} from './occ.js';
 import {canEditData} from './auth.js';
 import {HttpError,choice,text,date,recordId} from './validation.js';
-import {OccMeetings,meetingLocal,meetingTime} from './occ-meetings.js';
+import {OccMeetings,meetingDateLabel,meetingDays,meetingLocal,meetingMonth,meetingTime} from './occ-meetings.js';
 import {occPhotos,occPhotoManifest} from './occ-photos.js';
 import {randomBytes} from 'node:crypto';
 import multer from 'multer';
@@ -13,6 +13,19 @@ const labels={'occ-dashboard':'Dashboard OCC JHO','occ-cctv':'CCTV Availability'
 const defaults={OCC_ITEMS,OCC_CCTV_SITES,occStatuses:OCC_STATUSES,occCctvStatuses:OCC_CCTV_STATUSES,occAssetAvailability:OCC_ASSET_AVAILABILITY,occConditions:OCC_CONDITIONS,occSourceUrl:OCC_SOURCE_URL,occStatusSummary,occStatusTone};
 const requireEditor=req=>{if(!canEditData(req.user))throw new HttpError(403,'Akun ini hanya dapat melihat inventory OCC. Hubungi administrator untuk perubahan.');};
 const currentDay=()=>new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Jakarta'});
+const agendaUrl=(url,day)=>url('occ-dashboard',{meeting_date:day,meeting_month:day.slice(0,7)})+'#occ-agenda';
+const publicMeetings=(rows,user)=>user?rows:rows.map(({meeting_url,notes,...meeting})=>({...meeting,hasMeetingLink:Boolean(meeting_url)}));
+
+async function roomAgenda(repo,query,day){
+ const selected=text(query,'meeting_month',7);
+ let month=meetingMonth(selected||day.slice(0,7));
+ let meetings=await repo.listWindow(month.first,month.days);
+ if(!selected&&!query.meeting_date&&!meetings.length){
+  const next=meetingMonth(month.id,1),upcoming=await repo.listWindow(next.first,next.days);
+  if(upcoming.length){month=next;meetings=upcoming;}
+ }
+ return {month,meetings,previous:meetingMonth(month.id,-1),next:meetingMonth(month.id,1)};
+}
 const formKind=input=>choice(input,'kind',['asset','cctv','availability'],'asset');
 const formLabel=kind=>kind==='asset'?'Form Inventory OCC':kind==='cctv'?'Pengecekan CCTV':'Pengecekan Inventory';
 const assetUpload=multer({storage:multer.memoryStorage(),limits:{fileSize:5*1024*1024,files:20,fields:40,fieldSize:30000}}).fields([{name:'occ_photo',maxCount:20}]);
@@ -32,18 +45,58 @@ export function occRoutes(app,view,url,upload){
  });
  app.get('/occ-documentation',async(req,res)=>{const asset=await new OccRepository(req.db).asset(text(req.query,'id',80,true));return view(req,res,'occ-documentation',{...defaults,label:'Dokumentasi OCC',occPage:'occ-assets',occAsset:asset,occPictures:await occPhotos(req.db,asset)});});
  app.get('/occ-photo',async(req,res)=>{const asset=await new OccRepository(req.db,req.user.id).asset(text(req.query,'id',80,true)),pictures=await occPhotos(req.db,asset),index=Number(text(req.query,'index',4)||0);if(!Number.isSafeInteger(index)||index<0||!pictures[index])throw new HttpError(404,'Foto dokumentasi belum tersedia.');const photo=pictures[index];res.type(photo.mime||'image/webp').send(await req.storage.get(photo.path));});
- app.get('/occ-meeting-form',async(req,res)=>{requireEditor(req);const id=recordId(req.query),repo=new OccMeetings(req.db,req.user.id);const row=id?await repo.get(id):{start_at:'',end_at:'',version:0};return view(req,res,'occ-meeting',{label:id?'Edit meeting OCC':'Jadwalkan meeting OCC',occPage:'occ-dashboard',row:{...row,start_at:meetingLocal(row.start_at),end_at:meetingLocal(row.end_at)}});});
- app.post('/occ-meeting-save',async(req,res)=>{requireEditor(req);req.auth.csrf(req);try{const day=await new OccMeetings(req.db,req.user.id).save(req.body);await req.auth.flash(req,'Jadwal meeting OCC berhasil disimpan.');return res.redirect(303,url('occ-dashboard',{meeting_date:day}));}catch(error){if(!error.status)throw error;res.status(error.status);return view(req,res,'occ-meeting',{label:'Periksa jadwal meeting',occPage:'occ-dashboard',row:Object.fromEntries(['id','version','title','start_at','end_at','meeting_url','notes'].map(k=>[k,typeof req.body[k]==='string'?req.body[k]:''])),errorMessage:error.message});}});
- app.post('/occ-meeting-delete',async(req,res)=>{requireEditor(req);req.auth.csrf(req);const day=await new OccMeetings(req.db,req.user.id).remove(req.body);await req.auth.flash(req,'Jadwal meeting OCC berhasil dihapus.');res.redirect(303,url('occ-dashboard',{meeting_date:day}));});
+ app.get('/occ-meeting-form',async(req,res)=>{
+  requireEditor(req);
+  const id=recordId(req.query),day=date(req.query,'day',false)||currentDay();
+  let row={start_date:day,end_date:'',version:0};
+  if(id){
+   const meeting=await new OccMeetings(req.db,req.user.id).get(id);
+   const [start_date,end_date]=meetingDays(meeting);
+   row={...meeting,start_date,end_date,start_time:meeting.time_unspecified?'':meetingLocal(meeting.start_at).slice(11),end_time:meeting.time_unspecified?'':meetingLocal(meeting.end_at).slice(11)};
+  }
+  return view(req,res,'occ-meeting',{label:id?'Edit jadwal OCC':'Tambah jadwal OCC',occPage:'occ-dashboard',row,backUrl:agendaUrl(url,row.start_date)});
+ });
+ app.post('/occ-meeting-save',async(req,res)=>{
+  requireEditor(req);req.auth.csrf(req);
+  try{
+   const day=await new OccMeetings(req.db,req.user.id).save(req.body);
+   await req.auth.flash(req,'Jadwal ruang OCC berhasil disimpan.');
+   return res.redirect(303,agendaUrl(url,day));
+  }catch(error){
+   if(!error.status)throw error;
+   const keys=['id','version','title','start_date','end_date','start_time','end_time','meeting_url','notes'];
+   const row=Object.fromEntries(keys.map(key=>[key,typeof req.body[key]==='string'?req.body[key]:'']));
+   if(!Object.hasOwn(req.body,'start_date')){
+    const start=String(req.body.start_at||''),end=String(req.body.end_at||'');
+    [row.start_date,row.start_time]=start.split('T');
+    [row.end_date,row.end_time]=end.split('T');
+   }
+   return view(req,res.status(error.status),'occ-meeting',{label:'Periksa jadwal OCC',occPage:'occ-dashboard',row,backUrl:agendaUrl(url,currentDay()),errorMessage:error.message});
+  }
+ });
+ app.post('/occ-meeting-delete',async(req,res)=>{
+  requireEditor(req);req.auth.csrf(req);
+  const day=await new OccMeetings(req.db,req.user.id).remove(req.body);
+  await req.auth.flash(req,'Jadwal ruang OCC berhasil dihapus.');
+  res.redirect(303,agendaUrl(url,day));
+ });
  app.get('/occ-export',async(req,res)=>{const filters=occFilters(req.query),data=await new OccRepository(req.db).data(filters),kind=choice(req.query,'kind',['assets','cctv','availability'],'assets');const assets=kind==='assets',keys=kind==='cctv'?OCC_CCTV_SITES:OCC_ITEMS,checks=kind==='cctv'?data.cctv:data.availability;const rows=assets?[['Kategori','Aset','Kode setup','Qty','Brand','Model','Penempatan','Ketersediaan','Kondisi','Spesifikasi','Perangkat terkait','Catatan'],...data.assets.map(a=>[a.category,a.name,a.asset_code,a.qty,a.brand,a.model,a.placement,a.availability,a.condition,a.specifications,a.related_device,a.notes])]:[['Tanggal',...keys,'Catatan'],...checks.map(r=>[r.work_date,...keys.map(k=>r.statuses[k]||'Not Checked'),r.notes])];res.attachment('DHOCC_OCC_'+kind+'.xlsx').type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(reportWorkbook([{name:assets?'Inventory OCC':kind==='cctv'?'CCTV Availability':'Inventory Availability',title:'DHOCC · '+(assets?'Inventory OCC':kind==='cctv'?'CCTV Availability':'Inventory Availability'),subtitle:`OCC Jakarta Head Office · ${filters.work_date||[filters.from||'Awal data',filters.to||'Akhir data'].join(' s.d. ')} · ${rows.length-1} baris`,note:'Sumber: tiga tab spreadsheet OCC. Seluruh hasil filter diekspor; data asli tidak diubah.',rows}]));});
  for(const page of Object.keys(labels))app.get('/'+page,async(req,res)=>{
   const filters=occFilters(req.query),data=await new OccRepository(req.db).data(filters);
   const cctvData=['occ-dashboard','occ-availability'].includes(page)?await new CctvRepository(req.db).data(cctvFilters({to:filters.work_date||currentDay()})):null;
-  const team=page==='occ-dashboard'?await new OccTeam(req.db).all():[];
-  const meetingDay=date(req.query,'meeting_date',false)||currentDay();
-  const scheduled=page==='occ-dashboard'?await new OccMeetings(req.db).listWindow(meetingDay):[];
-  const sceneMeetings=req.user?scheduled:scheduled.map(({meeting_url,notes,...meeting})=>({...meeting,hasMeetingLink:Boolean(meeting_url)}));
-  const start=new Date(meetingDay+'T00:00:00+07:00').valueOf(),end=start+86400000,meetings=sceneMeetings.filter(m=>new Date(m.start_at).valueOf()<end&&new Date(m.end_at).valueOf()>start);
+  const dash=page==='occ-dashboard',team=dash?await new OccTeam(req.db).all():[];
+  const meetingDay=dash?date(req.query,'meeting_date',false)||currentDay():'';
+  const meetingsRepo=new OccMeetings(req.db);
+  const agenda=dash?await roomAgenda(meetingsRepo,req.query,meetingDay):null;
+  if(agenda)agenda.meetings=publicMeetings(agenda.meetings,req.user);
+  const schedule=dash?await meetingsRepo.listWindow(meetingDay):[];
+  const roomRequests=schedule.filter(meeting=>{
+   if(!meeting.time_unspecified)return false;
+   const [first,last]=meetingDays(meeting);
+   return first<=meetingDay&&meetingDay<=last;
+  }).length;
+  const timed=schedule.filter(meeting=>!meeting.time_unspecified);
+  const sceneMeetings=publicMeetings(timed,req.user),meetingPreview=dash?recordId(req.query,'meeting_preview'):null;
   const manifest=await occPhotoManifest(req.db);
   for(const asset of data.assets)asset.photo_count=(await occPhotos(req.db,asset,manifest)).length;
   const occTeam=team.map(({photo_path,own_photo,nik,...person})=>({
@@ -52,7 +105,7 @@ export function occRoutes(app,view,url,upload){
     href:canEditData(req.user)?url('occ-team-form',{nik}):req.user?'':url('login'),
   }));
   const occAllAssets=req.user?data.allAssets:data.allAssets.map(({photo_url,photo_label,photos,...asset})=>asset);
-  return view(req,res,'occ',{...defaults,cctvData,cctvPercent,CCTV_SITES,cctvSourceUrl:CCTV_SOURCE_URL,label:labels[page],occPage:page,occFilters:filters,occAssets:data.assets,occAllAssets,occCctv:data.cctv,occAvailability:data.availability,occSelectedCctv:data.selectedCctv,occSelectedInventory:data.selectedInventory,occSummary:data.summary,meetings,sceneMeetings,meetingDay,meetingTime,occTeam});
+  return view(req,res,'occ',{...defaults,cctvData,cctvPercent,CCTV_SITES,cctvSourceUrl:CCTV_SOURCE_URL,label:labels[page],occPage:page,occFilters:filters,occAssets:data.assets,occAllAssets,occCctv:data.cctv,occAvailability:data.availability,occSelectedCctv:data.selectedCctv,occSelectedInventory:data.selectedInventory,occSummary:data.summary,agenda,sceneMeetings,meetingDay,meetingDateLabel,meetingDays,meetingTime,meetingPreview,roomRequests,occTeam});
  });
  app.get('/occ-form',async(req,res)=>{
   requireEditor(req);const repo=new OccRepository(req.db,req.user.id),kind=formKind(req.query);let row;

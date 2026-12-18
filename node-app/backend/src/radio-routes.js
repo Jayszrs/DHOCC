@@ -2,8 +2,8 @@ import multer from 'multer';
 import path from 'node:path';
 import { canEditData } from './auth.js';
 import { readSpreadsheetTables, xlsx, csv } from './spreadsheet.js';
-import { HEADERS, exportMatrix } from './radio-data.js';
-import { SAMPLE_ROWS } from '../../frontend/assets/js/radio-record.js';
+import { exportMatrix } from './radio-data.js';
+import { HEADERS, SAMPLE_ROWS } from '../../frontend/assets/js/radio-record.js';
 
 const MIME = { xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', csv: 'text/csv' };
 const AUDIO = new Set(['.wav', '.mp3', '.m4a', '.ogg', '.webm', '.flac']);
@@ -40,8 +40,8 @@ function providerEndpoint() {
   } catch { return null; }
 }
 
-function sendSpreadsheet(res, name, format, rows) {
-  const data = format === 'csv' ? csv(rows) : Buffer.from(xlsx(rows, { name: 'Production' }));
+function sendSpreadsheet(res, name, format, matrix) {
+  const data = format === 'csv' ? csv(matrix) : xlsx(matrix, { name:'Production', timeColumns:[0] });
   res.set('Cache-Control', 'no-store, no-transform').attachment(name + '.' + format).type(MIME[format]).send(data);
 }
 
@@ -72,7 +72,8 @@ export function radioRoutes(app, view) {
   app.get('/radio/template', (req, res) => {
     const sample = req.query.sample;
     const format = sample === 'csv' ? 'csv' : 'xlsx';
-    sendSpreadsheet(res, sample ? 'radio-contoh' : 'radio-template', format, [HEADERS, ...(sample ? SAMPLE_ROWS : [])]);
+    const rows = sample ? SAMPLE_ROWS.map(row => Object.fromEntries(HEADERS.map((field,index) => [field,row[index]]))) : [];
+    sendSpreadsheet(res, sample ? 'radio-contoh' : 'radio-template', format, exportMatrix(rows, { excel:format === 'xlsx' }));
   });
 
   app.post('/radio/export', csrf, (req, res) => {
@@ -80,7 +81,7 @@ export function radioRoutes(app, view) {
     if (!Object.hasOwn(MIME, format) || !Array.isArray(rows) || rows.length > 5000) {
       return fail(res, 422, 'Format atau jumlah data tidak valid (maksimal 5.000 record per ekspor).');
     }
-    const matrix = exportMatrix(rows);
+    const matrix = exportMatrix(rows, { excel:format === 'xlsx' });
     if (matrix.length === 1) return fail(res, 422, 'Tidak ada data produksi dalam cakupan ini.');
     sendSpreadsheet(res, 'radio-production', format, matrix);
   });

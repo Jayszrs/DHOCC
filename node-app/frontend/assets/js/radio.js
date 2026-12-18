@@ -1,4 +1,4 @@
-import { HEADERS, RADIO_SITES, SAMPLE_ROWS, formatRadioTranscript, liveProductionRecord, normalizeRecord } from './radio-record.js';
+import { HEADERS, PRODUCTION_COLUMNS, RADIO_SITES, SAMPLE_ROWS, formatRadioTranscript, liveProductionRecord, normalizeRecord } from './radio-record.js';
 import { automaticExport, esc, icon, liveResults, productionSheet, screens, topLevel } from './radio-view.js';
 import { createLiveMonitor } from './radio-monitor.js';
 import { createLiveSpeech } from './radio-speech.js';
@@ -349,7 +349,10 @@ function exportBatch(scope, format, { automatic = false, rows = s.exportRows(sco
   const stamp = timeNow().slice(0,5).replace(':','');
   const entry = {
     name:automatic ? name.replace('.'+format,'_'+stamp+'.'+format) : name, format,
-    rows:rows.map(row => ({...Object.fromEntries(HEADERS.map(field => [field,row[field]])),transcript:row.transcript})),
+    rows:rows.map(row => ({
+      ...Object.fromEntries(PRODUCTION_COLUMNS.map(([field]) => [field,row[field]])),
+      Valid:row.Valid, hasTranscript:Boolean(row.transcript),
+    })),
     auto:automatic,
   };
   if (automatic) s.autoExport = entry;
@@ -368,7 +371,7 @@ function runHourlyExport() {
   if (!s.settings.auto) return;
   const scope = {...s.savedExport};
   const rows = s.exportRows(scope).map(row => ({...row}));
-  const signature = JSON.stringify(rows.map(row => [...HEADERS.map(field => row[field]),row.transcript]));
+  const signature = JSON.stringify(rows.map(row => PRODUCTION_COLUMNS.map(([field]) => row[field])));
   if (signature === lastAutomaticSignature) return;
   lastAutomaticSignature = signature;
   if (!rows.length) return;

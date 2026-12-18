@@ -7,7 +7,7 @@ import {SpeedRepository} from '../backend/src/speed.js';
 import {verifiedSpeedStats} from '../backend/src/speed-quality.js';
 import {speedExport} from '../backend/src/speed-export.js';
 import {reportWorkbook} from '../backend/src/report-workbook.js';
-import {OccMeetings,meetingLocal,meetingInput} from '../backend/src/occ-meetings.js';
+import {OccMeetings,meetingDays,meetingLocal,meetingInput} from '../backend/src/occ-meetings.js';
 import {createApp} from '../backend/src/app.js';
 const xml=(bytes,path)=>strFromU8(unzipSync(bytes)[path]);
 test('XLSX report has numeric cells, frozen styled headers, text IDs and safe text',()=>{
@@ -36,7 +36,40 @@ test('OCC meetings enforce WIB dates, safe links, overlaps and optimistic versio
 });
 test('meeting and photo routes require authenticated access; meeting writes require editor and CSRF',async()=>{
  const db=await database({url:'',dataDir:null});await initialize(db);const app=createApp({db}),admin=request.agent(app),password='Meeting-Fixture-2026',token=r=>r.text.match(/name="csrf" value="([a-f0-9]{64})"/)?.[1];
- try{const setup=await admin.get('/setup');await admin.post('/setup').type('form').send({csrf:token(setup),name:'Admin',username:'meeting.admin',password,password_confirmation:password});const page=await admin.get('/occ-dashboard');assert.equal(page.status,200);assert.match(page.text,/Jadwal meeting OCC/);assert.equal((await admin.get('/occ-meeting-form')).status,200);assert.equal((await admin.post('/occ-meeting-save').type('form').send({csrf:'bad'})).status,419);assert.equal((await request(app).get('/occ-documentation?id=x')).status,404);assert.equal((await request(app).get('/occ-photo?id=x')).status,303);
+ try{const setup=await admin.get('/setup');await admin.post('/setup').type('form').send({csrf:token(setup),name:'Admin',username:'meeting.admin',password,password_confirmation:password});const page=await admin.get('/occ-dashboard');assert.equal(page.status,200);assert.match(page.text,/Agenda Ruang OCC/);assert.equal((await admin.get('/occ-meeting-form')).status,200);assert.equal((await admin.post('/occ-meeting-save').type('form').send({csrf:'bad'})).status,419);assert.equal((await request(app).get('/occ-documentation?id=x')).status,404);assert.equal((await request(app).get('/occ-photo?id=x')).status,303);
  const csrf=token(page);await admin.post('/account-create').type('form').send({csrf,name:'Viewer',username:'meeting.viewer',password,password_confirmation:password,current_password:password});const viewer=request.agent(app),login=await viewer.get('/login');await viewer.post('/login').type('form').send({csrf:token(login),username:'meeting.viewer',password});assert.equal((await viewer.get('/occ-meeting-form')).status,403);const viewerPage=await viewer.get('/occ-dashboard');assert.equal((await viewer.post('/occ-meeting-save').type('form').send({csrf:token(viewerPage)})).status,403);
+ }finally{await db.close();}
+});
+
+test('OCC agenda loads the four date-only requests once and editors can add and update monthly cards',async()=>{
+ const db=await database({url:'',dataDir:null});await initialize(db);
+ const app=createApp({db}),admin=request.agent(app),repo=new OccMeetings(db,null);
+ const token=response=>response.text.match(/name="csrf" value="([a-f0-9]{64})"/)?.[1];
+ try{
+  const windows=await Promise.all([repo.listWindow('2027-01-01',31),repo.listWindow('2027-01-01',31)]);
+  const [january,repeat]=windows;
+  assert.deepEqual(january.map(meetingDays),[[6,8],[13,15],[20,22],[27,29]].map(dates=>dates.map(day=>'2027-01-'+String(day).padStart(2,'0'))));
+  assert.equal(repeat.length,4);
+  assert.ok(january.every(row=>row.time_unspecified));
+  const guest=await request(app).get('/occ-dashboard?meeting_month=2027-01&meeting_date=2027-01-06');
+  assert.equal(guest.status,200);
+  assert.equal((guest.text.match(/Jam belum ditentukan/g)||[]).length,4);
+  assert.match(guest.text,/"meetings":\[\]/);
+  assert.match(guest.text,/Februari 2027/);
+  const setup=await admin.get('/setup'),password='OCC-Agenda-Fixture-2027';
+  await admin.post('/setup').type('form').send({csrf:token(setup),name:'Admin',username:'agenda.admin',password,password_confirmation:password});
+  const form=await admin.get('/occ-meeting-form?day=2027-01-06');
+  assert.match(form.text,/name="start_date" value="2027-01-06"/);
+  const saved=await admin.post('/occ-meeting-save').type('form').send({csrf:token(form),title:'Briefing OCC',start_date:'2027-01-06',start_time:'09:00',end_time:'10:00'});
+  assert.equal(saved.status,303);
+  assert.match(saved.headers.location,/meeting_month=2027-01#occ-agenda$/);
+  assert.match((await admin.get(saved.headers.location)).text,/Briefing OCC/);
+  const requestId=String(january[0].id),edit=await admin.get('/occ-meeting-form?id='+requestId);
+  assert.match(edit.text,/name="end_date" value="2027-01-08"/);
+  assert.match(edit.text,/name="start_time"[^>]*value=""/);
+  const updated=await admin.post('/occ-meeting-save').type('form').send({csrf:token(edit),id:requestId,version:'1',title:january[0].title,start_date:'2027-01-06',end_date:'2027-01-08',start_time:'11:00',end_time:'16:00'});
+  assert.equal(updated.status,303);
+  assert.equal((await repo.get(requestId)).time_unspecified,false);
+  assert.equal((await repo.listWindow('2027-01-01',31)).length,5);
  }finally{await db.close();}
 });

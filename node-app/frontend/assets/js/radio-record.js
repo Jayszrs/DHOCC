@@ -1,6 +1,10 @@
 export const HEADERS = ['Unit', 'EXC', 'Load', 'Material', 'Time', 'Valid', 'Notifikasi'];
 export const REQUIRED_FIELDS = HEADERS.slice(0, 5);
+export const PRODUCTION_COLUMNS = [
+  ['Time', 'Jam'], ['Unit', 'DT / Unit'], ['EXC', 'Loading EXA'], ['Load', 'Ritasi'], ['Material', 'Material'],
+];
 export const RADIO_SITES = ['BCP', 'KCP', 'ACP', 'SSCP'];
+const CLOCK_TIME = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
 
 export const SAMPLE_ROWS = [
   ['DT2901', 'EX4040', '3', 'OB', '11:42:08', 'Noise', '!'],
@@ -47,7 +51,7 @@ export function normalizeRecord(input) {
   row.Material = row.Material.toUpperCase().replace(/^OVERBURDEN$/, 'OB').replace(/^BATUBARA$/, 'COAL');
   const complete = /^[A-Z0-9][A-Z0-9-]{1,39}$/.test(row.Unit) &&
     /^[A-Z0-9][A-Z0-9-]{1,39}$/.test(row.EXC) && /^\d{1,6}$/.test(row.Load) &&
-    Boolean(row.Material) && /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(row.Time);
+    Boolean(row.Material) && CLOCK_TIME.test(row.Time);
   const status = row.Valid.toLowerCase();
   row.Valid = status === 'invalid' ? 'Invalid' : !complete || status === 'incomplete' ? 'Incomplete' : status === 'valid' ? 'Valid' : 'Noise';
   row.Notifikasi = row.Valid === 'Valid' ? '—' : '!';
@@ -67,6 +71,11 @@ export function importTime(value) {
   return raw;
 }
 
+export function productionTime(value) {
+  const time = importTime(value);
+  return CLOCK_TIME.test(time) ? time : '';
+}
+
 export function recordKey(record) {
   return [record.date, record.site, record.shift, record.Unit, record.EXC,
     record.Load === '' ? '' : Number(record.Load), record.Material, importTime(record.Time)]
@@ -79,7 +88,7 @@ const PRODUCTION_FIELDS = REQUIRED_FIELDS.filter(field => field !== 'Time');
 export const hasProductionFields = row => PRODUCTION_FIELDS.some(field => Boolean(row[field]));
 const CODE_TOKEN = '(?:\\d{1,6}|kosong|' + DIGIT_WORD + ')\\b';
 const UNIT_PREFIX = 'd[ .]*t(?:[ .]*e)?|de *te';
-const EXC_PREFIX = 'e[ .]*x(?:[ .]*c)?|eks';
+const EXC_PREFIX = 'e[ .]*x(?:[ .]*[ca])?|eks';
 const LOAD_TOKEN = '\\d{1,6}|sepuluh|sebelas|(?:' + DIGIT_WORD + ')(?:\\s+(?:belas|puluh(?:\\s+(?:' + DIGIT_WORD + '))?))?';
 const SPOKEN_TIME = new RegExp('\\b(?:jam|pukul|waktu)\\s+(' + LOAD_TOKEN + ')(?:\\s*[.,\\-]\\s*|\\s+)(?:lewat\\s+)?(' +
   LOAD_TOKEN + ')\\b','g');
@@ -134,8 +143,9 @@ function recognizedTime(text) {
 
 function productionCandidates(text) {
   const units = codes(text,UNIT_PREFIX,'DT');
+  const unitNumbers = codes(text,'unit','').filter(number => !units.includes('DT' + number));
   const excavators = codes(text,EXC_PREFIX + '|(?:excavator|ekskavator|eskavator)(?:\\s+x)?','EX');
-  const loads = [...text.matchAll(new RegExp('\\b(load|ritase|muatan|low)(?:\\s+|\\s*[:=\\-]\\s*)(?:(?:ke|nomor|sebanyak)[ -]+)?(' + LOAD_TOKEN + ')\\b(?![.,]\\d)','g'))]
+  const loads = [...text.matchAll(new RegExp('\\b(load|ritas[ei]|muatan|low)(?:\\s+|\\s*[:=\\-]\\s*)(?:(?:ke|nomor|sebanyak)[ -]+)?(' + LOAD_TOKEN + ')\\b(?![.,]\\d)','g'))]
     .filter(match => match[1] !== 'low' ||
       /^[\s,.;]+material\s+(?:o[ .-]*b|overburden|coal|batu\s*bara)\b/.test(text.slice(match.index + match[0].length)))
     .map(([, ,phrase]) => loadNumber(phrase));
@@ -143,7 +153,7 @@ function productionCandidates(text) {
     .map(([,material]) => material.startsWith('o') ? 'OB' : 'COAL');
   if (/\bmaterial\s+o[ .-]*b[ei]\b/.test(text)) materials.push('OB');
   return {
-    Unit:distinct(units), EXC:distinct(excavators), Load:distinct(loads), Material:distinct(materials),
+    Unit:distinct([...units,...unitNumbers]), EXC:distinct(excavators), Load:distinct(loads), Material:distinct(materials),
   };
 }
 

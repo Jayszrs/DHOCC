@@ -1,19 +1,39 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {normalizeRecord,exportMatrix,HEADERS} from '../backend/src/radio-data.js';
-import {extractProductionFields,formatRadioTranscript,importTime,liveProductionRecord,matchesAudioReference,radioAudioReference,recordKey} from '../frontend/assets/js/radio-record.js';
+import {unzipSync,strFromU8} from 'fflate';
+import {exportMatrix} from '../backend/src/radio-data.js';
+import {readSpreadsheetTables,xlsx} from '../backend/src/spreadsheet.js';
+import {extractProductionFields,formatRadioTranscript,importTime,liveProductionRecord,matchesAudioReference,normalizeRecord,radioAudioReference,recordKey} from '../frontend/assets/js/radio-record.js';
 import {createRadioVocabulary} from '../frontend/assets/js/radio-vocabulary.js';
 const valid={Unit:'dt2901',EXC:'ex4040',Load:'3',Material:'ob',Time:'11:42:08',Valid:'Valid'};
+const exportHeaders=['Jam','DT / Unit','Loading EXA','Ritasi','Material'];
 test('normalizes valid record and notification',()=>{const r=normalizeRecord(valid);assert.equal(r.Unit,'DT2901');assert.equal(r.Valid,'Valid');assert.equal(r.Notifikasi,'—');});
 test('incomplete data cannot be exported as valid',()=>{assert.equal(normalizeRecord({...valid,Time:''}).Valid,'Incomplete');assert.equal(normalizeRecord({...valid,Load:'abc'}).Valid,'Incomplete');});
 test('production export keeps recognized fields from complete and partial records',()=>{
   assert.deepEqual(exportMatrix([valid,{...valid,Valid:'Noise'},{...valid,Valid:'Invalid'},{...valid,EXC:'',Load:''},{Time:'11:42:08'}]),[
-    HEADERS,
-    ['DT2901','EX4040',3,'OB','11:42:08','Valid','—'],
-    ['DT2901','EX4040',3,'OB','11:42:08','Noise','!'],
-    ['DT2901','','','OB','11:42:08','Incomplete','!'],
+    exportHeaders,
+    ['11:42:08','DT2901','EX4040',3,'OB'],
+    ['11:42:08','DT2901','EX4040',3,'OB'],
+    ['11:42:08','DT2901','','','OB'],
   ]);
+  assert.deepEqual(exportMatrix([]),[exportHeaders]);
+});
+
+test('production workbooks use actual Excel time cells and numeric ritasi', () => {
+  const matrix = exportMatrix([valid,{...valid,Time:'00:00',Unit:'02901',Load:'0'}],{excel:true});
+  const workbook = xlsx(matrix,{name:'Production',timeColumns:[0]});
+  const files = unzipSync(workbook);
+  const sheet = strFromU8(files['xl/worksheets/sheet1.xml']);
+  const styles = strFromU8(files['xl/styles.xml']);
+  assert.match(styles,/numFmtId="166" formatCode="hh:mm:ss"/);
+  assert.match(sheet,/<c r="A2" s="12"><v>0\./);
+  assert.match(sheet,/<c r="A3" s="13"><v>0<\/v>/);
+  assert.match(sheet,/<c r="D2" s="3"><v>3<\/v>/);
+  const rows = readSpreadsheetTables(workbook,'xlsx').rows;
+  assert.deepEqual(rows[0],exportHeaders);
+  assert.equal(importTime(rows[1][0]),'11:42:08');
+  assert.deepEqual(rows[2],['0','02901','EX4040','0','OB']);
 });
 
 test('import treats equivalent Excel and clock times as duplicates within a production shift', () => {
@@ -24,9 +44,9 @@ test('import treats equivalent Excel and clock times as duplicates within a prod
   assert.notEqual(recordKey(row), recordKey({...row, date:'2026-11-30'}));
 });
 
-test('historical incomplete status is preserved in export even when fields are filled', () => {
+test('historical incomplete records are included even when fields are filled', () => {
   assert.equal(normalizeRecord({...valid, Valid:'incomplete'}).Valid, 'Incomplete');
-  assert.equal(exportMatrix([{...valid, Valid:'incomplete'}])[1][5], 'Incomplete');
+  assert.deepEqual(exportMatrix([{...valid,Valid:'incomplete'}])[1],['11:42:08','DT2901','EX4040',3,'OB']);
 });
 
 test('live radio recognizes spoken and numeric codes, material, and received time', () => {
@@ -38,22 +58,32 @@ test('live radio recognizes spoken and numeric codes, material, and received tim
   assert.equal(liveProductionRecord('Dispacir, Unit DTE 2901.','11:42:08').Unit,'DT2901');
 });
 
+test('live radio maps spoken loading EXA and ritasi into the production form', () => {
+  const text = 'Jam sebelas lewat empat puluh dua, unit 02901, loading EXA empat nol empat nol, ritasi tiga, material OB.';
+  assert.deepEqual(exportMatrix([liveProductionRecord(text,'12:00:00')]),[
+    exportHeaders,
+    ['11:42:00','02901','EX4040',3,'OB'],
+  ]);
+  assert.equal(liveProductionRecord('Unit 2901, DT2901, ritasi 3.','11:42:08').Unit,'DT2901');
+});
+
 test('live radio saves unambiguous fields even when another field conflicts', () => {
   assert.equal(liveProductionRecord('   ','11:42:08'),null);
   const unclear = liveProductionRecord('DT2901, DT2902, EX4040, load tiga, material coal.','11:42:08');
   assert.equal(unclear.Unit,'');
   assert.equal(unclear.Valid,'Incomplete');
-  assert.deepEqual(exportMatrix([unclear]),[HEADERS,['','EX4040',3,'COAL','11:42:08','Incomplete','!']]);
+  assert.deepEqual(exportMatrix([unclear]),[exportHeaders,['11:42:08','','EX4040',3,'COAL']]);
 });
 
-test('plain speech becomes an exportable production row without equipment fields', () => {
+test('utterances without production fields keep their timestamp in the new format', () => {
   const transcript = 'Halo, suara masuk.';
   const row = liveProductionRecord(transcript,'11:42:08');
   assert.deepEqual(exportMatrix([{...row,transcript},valid]),[
-    [...HEADERS,'Transkrip'],
-    ['','','','','11:42:08','Incomplete','!',transcript],
-    ['DT2901','EX4040',3,'OB','11:42:08','Valid','—',''],
+    exportHeaders,
+    ['11:42:08','','','',''],
+    ['11:42:08','DT2901','EX4040',3,'OB'],
   ]);
+  assert.deepEqual(exportMatrix([{...row,hasTranscript:true}]),[exportHeaders,['11:42:08','','','','']]);
 });
 
 test('radio captions clean up spacing and complete codes without filling missing digits', () => {
